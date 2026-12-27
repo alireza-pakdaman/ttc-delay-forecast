@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ttc
+      POSTGRES_PASSWORD: ttc
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready --username ttc
+      interval: 2s
+      retries: 30
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://ttc:ttc@db/ttc
+    ports:
+      - 8000:8000
+    volumes:
+      - data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:
+  data:

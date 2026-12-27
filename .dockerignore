@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!ttc/*.py
+!ttc/*.sql
+!tests/example.json
+!web
+web/node_modules
+web/dist
