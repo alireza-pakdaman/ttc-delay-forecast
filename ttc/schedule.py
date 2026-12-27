@@ -78,7 +78,10 @@ def _running(calendar: pd.DataFrame, exceptions: pd.DataFrame) -> pd.DataFrame:
 
 
 def _trips_per_hour(trips, times, running) -> pd.DataFrame:
-    """Trips that start in each hour on a usual weekday, Saturday and Sunday, both directions."""
+    """Trips that start in each hour on a usual weekday, Saturday and Sunday, both directions.
+
+    The median of the dates, because one odd holiday would start the subway early on all Sundays.
+    """
     first = times.sort_values("stop_sequence").drop_duplicates("trip_id")
     hour = first["departure_time"].str.split(":").str[0].astype(int)
     starts = trips.merge(pd.DataFrame({"trip_id": first["trip_id"], "hour": hour}), on="trip_id")
@@ -91,10 +94,11 @@ def _trips_per_hour(trips, times, running) -> pd.DataFrame:
 
     # The first date is left out, because trips running over from the day before are missing.
     dates = pd.DatetimeIndex(running["date"].unique()).sort_values()[1:]
-    kinds = pd.DataFrame({"date": dates, "kind": day_kind(dates)})
-    total = counts.merge(kinds, on="date").groupby(["id", "kind", "hour"])["trips"].sum()
-    usual = (total / kinds.groupby("kind").size()).rename("trips").reset_index()
-    return usual.rename(columns={"id": "route_id"})
+    per_date = counts.pivot_table("trips", "date", ["id", "hour"], aggfunc="sum")
+    per_date = per_date.reindex(dates).fillna(0)
+    usual = per_date.groupby(day_kind(dates)).median().stack(["id", "hour"])
+    usual = usual[usual > 0].rename("trips").rename_axis(["kind", "route_id", "hour"])
+    return usual.reset_index()
 
 
 def _paths(trips, shapes, most=3) -> dict[str, str]:

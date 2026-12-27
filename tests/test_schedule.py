@@ -57,16 +57,16 @@ def test_trips_per_hour_of_a_usual_day(tmp_path):
             ("52", "su", "25:30:00", "25:50:00"),
         ],
     )
-    # Nine weekdays are left without the first date, and one of them ran the Sunday service.
-    assert trips_of(schedule, WEEKDAY) == {7: 2 * 8 / 9, 25: 1 / 9}
+    # One of the nine weekdays runs the Sunday service. That does not change the usual one.
+    assert trips_of(schedule, WEEKDAY) == {7: 2}
     assert trips_of(schedule, SUNDAY) == {25: 1}
 
 
 def test_after_2_am_a_trip_counts_for_the_next_day(tmp_path):
-    schedule = feed(tmp_path / "gtfs.zip", [("52", "su", "26:30:00", "26:50:00")])
-    # The Sunday trips of the 8th at 26:30 run on Monday the 9th at 2:30, one of nine weekdays.
-    # The exception on the 4th adds another on the 5th.
-    assert trips_of(schedule, WEEKDAY) == {2: 2 / 9}
+    schedule = feed(tmp_path / "gtfs.zip", [("52", "wk", "26:30:00", "26:50:00")])
+    # Monday's trip at 26:30 runs on Tuesday at 2:30.
+    assert trips_of(schedule, WEEKDAY) == {2: 1}
+    assert trips_of(schedule, SUNDAY) == {}
 
 
 def test_routes_and_stations(tmp_path):
