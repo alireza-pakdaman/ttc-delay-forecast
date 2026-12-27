@@ -51,6 +51,13 @@ def test_a_report_without_a_number_or_delay_is_kept(tmp_path):
     assert garage.minutes == 0
 
 
+def test_a_corner_has_one_name(tmp_path):
+    turned = OLD.replace("KING AND SPADINA", "SPADINA AND KING")
+    cut = OLD.replace("KING AND SPADINA", "SPADINA AND QUEENS QUA")  # may be a longer name
+    assert tidy(tmp_path, bus=turned).iloc[1].place == "KING AND SPADINA"
+    assert tidy(tmp_path, bus=cut).iloc[1].place == "SPADINA AND QUEENS QUA"
+
+
 def test_a_row_in_two_files_counts_once(tmp_path):
     assert len(tidy(tmp_path, streetcar=OLD, bus=OLD)) == 2
 
@@ -75,6 +82,8 @@ def test_subway_lines(tmp_path):
         ("PTOV", "Track, signals or power"),  # overhead wire of a streetcar
         ("EFO", "Equipment fault"),
         ("MTAFR", "Traffic or collision"),  # a car on the tracks
+        ("MTPOL", "Security or police"),
+        ("PUOPO", "Equipment fault"),  # filed under tracks, but it is a camera at the train door
         ("Mechanical", None),
         ("", None),
     ],

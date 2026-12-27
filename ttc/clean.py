@@ -36,7 +36,7 @@ DEPARTMENTS = {
     "E": "Equipment fault",
     "P": "Track, signals or power",
     "S": "Security or police",
-    "T": "Operations",
+    "T": "Staff or operations",
     "M": "Other",
 }
 REASONS = {
@@ -47,12 +47,14 @@ REASONS = {
     "Cleaning": "MSAN MCN MBIO",
     "Weather": "MWEA MFM PTIS PSIS",
     "Fire or smoke": "MS MFS MPLA MPLB MPLC",
-    "Equipment fault": "MD MDD MODC MVIS",
+    "Equipment fault": "MD MDD MODC MVIS POPO",
     "Track, signals or power": "MATC MSC MPF",
-    "Security or police": "MPAA",
-    "Operations": "MTO MCL MTD",
+    "Security or police": "MPAA MPOL",
+    "Staff or operations": "MTO MCL MTD",
 }
 REASON_OF = {code: reason for reason, codes in REASONS.items() for code in codes.split()}
+
+PLACE_LIMIT = 22  # the city cuts names at this many characters
 
 
 def read(path: Path, kind: str) -> pd.DataFrame:
@@ -82,6 +84,12 @@ def cause(code: str) -> str | None:
     return REASON_OF.get(department + reason, DEPARTMENTS[department])
 
 
+def corner(place: str) -> str:
+    """One name for a corner: "FINCH AND DRIFTWOOD" is also written the other way round."""
+    streets = place.split(" AND ")
+    return " AND ".join(sorted(streets)) if len(place) < PLACE_LIMIT else place
+
+
 def clean(raw: pd.DataFrame) -> pd.DataFrame:
     """One row per report, from the rows of all files together, streetcars before buses.
 
@@ -109,6 +117,7 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
     mode = raw["kind"].mask(number.notna(), "bus").mask(streetcar, "streetcar").mask(rail, "line")
 
     codes = raw["cause"].fillna("").str.strip().str.upper()
+    place = raw["place"].str.strip().str.upper()
     minutes = pd.to_numeric(raw["minutes"], errors="coerce").fillna(0).clip(0, 999)
     return pd.DataFrame(
         {
@@ -118,6 +127,6 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
             "hour": hour + 24 * late,
             "minutes": minutes.astype(int),
             "cause": codes.map({code: cause(code) for code in codes.unique()}),
-            "place": raw["place"].str.strip().str.upper(),
+            "place": place.where(rail, place.map(corner, na_action="ignore")),
         }
     ).reset_index(drop=True)
