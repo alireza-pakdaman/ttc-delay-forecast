@@ -1,0 +1,8 @@
+{
+  "about": "One hour worked out by hand. The Python and the TypeScript tests both check it.",
+  "usual": 0.12,
+  "effects": { "holiday": -0.08, "snow": 0.03, "lying_snow": 0.01, "cold": 0.02, "heat": 0.1, "rain": 0.03 },
+  "amounts": { "holiday": 0, "snow": 20, "lying_snow": 5, "cold": 4, "heat": 0, "rain": 0 },
+  "factor": 2.0751,
+  "chance": 0.233
+}
