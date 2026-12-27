@@ -10,15 +10,44 @@ export interface Address {
   params: URLSearchParams;
 }
 
+const PAUSE = 200; // ms between writes. Browsers block a page that writes its address on every step of a drag.
+
 const read = () => window.location.hash.replace(/^#\/?/, '');
 
+let shown = read();
+let written = -PAUSE;
+let waiting = 0;
+const listeners = new Set<() => void>();
+
+function show(address: string): void {
+  shown = address;
+  for (const listener of listeners) listener();
+}
+
+function write(address: string): void {
+  window.clearTimeout(waiting);
+  const wait = written + PAUSE - performance.now();
+  if (wait > 0) {
+    waiting = window.setTimeout(() => write(address), wait);
+    return;
+  }
+  written = performance.now();
+  window.history.replaceState(window.history.state, '', address);
+}
+
+// A link, the back button or an address typed by hand
+window.addEventListener('hashchange', () => {
+  window.clearTimeout(waiting);
+  show(read());
+});
+
 function subscribe(changed: () => void): () => void {
-  window.addEventListener('hashchange', changed);
-  return () => window.removeEventListener('hashchange', changed);
+  listeners.add(changed);
+  return () => listeners.delete(changed);
 }
 
 export function useAddress(): Address {
-  const [path = '', query] = useSyncExternalStore(subscribe, read).split('?');
+  const [path = '', query] = useSyncExternalStore(subscribe, () => shown).split('?');
   const [page = '', id = ''] = path.split('/');
   return { page, id, params: new URLSearchParams(query) };
 }
@@ -31,12 +60,13 @@ export function link(path: string, params: URLSearchParams): string {
 
 /** Change parameters without adding a step to the browser's history. null removes one. */
 export function setParams(changes: Record<string, string | null>): void {
-  const [path = '', query] = read().split('?');
+  const [path = '', query] = shown.split('?');
   const params = new URLSearchParams(query);
   for (const [name, value] of Object.entries(changes)) {
     if (value === null) params.delete(name);
     else params.set(name, value);
   }
-  window.history.replaceState(null, '', link(path, params));
-  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  const address = link(path, params);
+  show(address.slice(2));
+  write(address);
 }

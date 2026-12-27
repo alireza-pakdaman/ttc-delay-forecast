@@ -1,4 +1,4 @@
-import { Component, type ReactNode, Suspense, useEffect } from 'react';
+import { Component, type ReactNode, Suspense } from 'react';
 import { link, useAddress } from './address';
 import type { Forecast } from './api';
 import { useApi } from './api';
@@ -7,6 +7,7 @@ import { AccuracyPage } from './pages/AccuracyPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { Now } from './pages/Now';
 import { RoutePage } from './pages/RoutePage';
+import { useScroll } from './scroll';
 import { addDays, dateName, momentOf } from './time';
 
 const PAGES = [
@@ -17,9 +18,7 @@ const PAGES = [
 
 export function App() {
   const { page, id, params } = useAddress();
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [page, id]);
+  useScroll(`${page}/${id}`);
 
   return (
     <>
@@ -68,7 +67,8 @@ export function App() {
           <a href="https://www.toronto.ca/city-government/data-research-maps/open-data/open-data-licence/">
             Open Government Licence – Toronto
           </a>
-          . Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0).
+          . Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a>,{' '}
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The snow in cm is calculated from it.
         </p>
       </footer>
       <Tip />
@@ -102,7 +102,11 @@ function ThemeButton() {
   function toggle() {
     const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('theme', theme);
+    try {
+      localStorage.setItem('theme', theme);
+    } catch {
+      // Storage is blocked. The choice lasts until the page is closed.
+    }
   }
   return (
     <button type="button" className="theme" onClick={toggle} aria-label="Switch between light and dark">
