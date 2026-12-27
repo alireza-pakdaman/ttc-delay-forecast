@@ -1,0 +1,82 @@
+import type { Forecast, Routes } from '../api';
+import { useApi } from '../api';
+import { HourBar } from '../components/HourBar';
+import { NetworkMap } from '../components/NetworkMap';
+import { Ranking } from '../components/Ranking';
+import { fullName } from '../components/RouteName';
+import { WhatIf } from '../components/WhatIf';
+import { factorsAt, outlook, percent, rank, routesDelayed, show } from '../forecast';
+import { type Selection, useSelection } from '../selection';
+import { dayName, hourName, hourSpan } from '../time';
+
+/** The whole network at one hour. */
+export function Now() {
+  const forecast = useApi<Forecast>('forecast');
+  const network = useApi<Routes>('routes');
+  const selection = useSelection(forecast);
+  const { day, hour, measure, whatIf } = selection;
+  const factors = factorsAt(forecast, day, hour, whatIf);
+  const items = network.routes.map((route) => outlook(forecast, route, day, hour, factors));
+  const [first, second] = rank(items, measure);
+  const delayed = routesDelayed(forecast, network.routes, day, whatIf);
+
+  return (
+    <>
+      <header className="headline">
+        <p className="when">{when(selection)}</p>
+        {first && (
+          <h1>
+            {fullName(first.route)}{' '}
+            {measure === 'chance' ? 'is the most likely to be delayed' : 'has the most delays for its trips'}
+          </h1>
+        )}
+        {first && measure === 'chance' && (
+          <p>
+            It has a <b>{percent(first.chance!)}</b> chance of a delay of five minutes or more {hourSpan(hour)}.
+            {first.cause && ` The usual reason is ${first.cause}.`}
+            {second && ` Next is ${fullName(second.route)} with ${percent(second.chance!)}.`}
+          </p>
+        )}
+        {first && measure === 'trips' && (
+          <p>
+            Expect <b>{show(first.per100!, measure)}</b> delays of five minutes or more for every 100 trips{' '}
+            {hourSpan(hour)}.{second && ` Next is ${fullName(second.route)} with ${show(second.per100!, measure)}.`}
+          </p>
+        )}
+      </header>
+      <HourBar
+        forecast={forecast}
+        selection={selection}
+        values={delayed}
+        describe={(at) => `about ${Math.round(delayed[at]!)} routes with a delay`}
+      />
+      <WhatIf whatIf={whatIf} factors={factors} weather={weatherAt(forecast, selection)} />
+      <div className="network">
+        <NetworkMap network={network} outlook={items} measure={measure} hour={hour} />
+        <Ranking outlook={items} measure={measure} />
+      </div>
+    </>
+  );
+}
+
+/** "Right now, 5 PM", "Friday, New Year's Day, at noon" or "Tomorrow at 5 PM, if it snowed 20 cm" */
+export function when({ now, day, hour, whatIf }: Selection): string {
+  const imagined = whatIf?.snow ? `, if it snowed ${whatIf.snow} cm` : '';
+  if (day.date === now.date && hour === now.hour) return `Right now, ${hourName(hour)}${imagined}`;
+  const name = dayName(day.date, now.date);
+  const holiday = day.holiday ? `, ${day.holiday},` : '';
+  return `${name[0]!.toUpperCase()}${name.slice(1)}${holiday} at ${hourName(hour)}${imagined}`;
+}
+
+/** The weather in words, if there is a forecast for this day. */
+export function weatherAt(forecast: Forecast, { day, hour }: Selection): string | undefined {
+  const index = forecast.days.findIndex((d) => d.date === day.date);
+  if (index < 0) return undefined;
+  const { snow, lying_snow: lying, rain } = forecast.conditions;
+  const degrees = `${Math.round(forecast.temperature[index]![hour]!)}°`;
+  const fresh = Math.round(snow[index]![hour]!);
+  if (fresh >= 1) return `${degrees} and ${fresh} cm of snow in the last 24 hours.`;
+  if (lying[index]![hour]! >= 3) return `${degrees} with snow still on the ground.`;
+  if (rain[index]![hour]! >= 1) return `${degrees} and rain.`;
+  return `${degrees}, no rain or snow.`;
+}
