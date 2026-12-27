@@ -53,9 +53,11 @@ class Schedule:
         routes = routes.assign(id=mode + "-" + number, mode=mode, number=number, name=name)
         trips = trips.merge(routes[["route_id", "id"]], on="route_id")
 
-        self.routes = routes[["id", "mode", "number", "name"]]
         self.paths = _paths(trips, shapes)
-        self.stations = _stations(trips, times, stops)
+        found = routes["id"].isin(self.paths)  # a route can be listed without any trip
+        self.routes = routes.loc[found, ["id", "mode", "number", "name"]]
+        lines = self.routes.loc[self.routes["mode"] == "line", "id"]
+        self.stations = _stations(trips, times, stops, lines)
         self.trips = _trips_per_hour(trips, times, _running(calendar, exceptions))
 
 
@@ -139,11 +141,11 @@ def thin(points: np.ndarray, tolerance: float = 0.0002) -> np.ndarray:
     return np.concatenate([left[:-1], right])
 
 
-def _stations(trips, times, stops) -> pd.DataFrame:
+def _stations(trips, times, stops, lines) -> pd.DataFrame:
     """The stations of each line in order, taken from its longest trip."""
     parts = []
-    for number in sorted(LINES):
-        of_line = trips.loc[trips["id"] == f"line-{number}", "trip_id"]
+    for line in sorted(lines):
+        of_line = trips.loc[trips["id"] == line, "trip_id"]
         visits = times[times["trip_id"].isin(of_line)]
         longest = visits.groupby("trip_id").size().idxmax()
         visits = visits[visits["trip_id"] == longest].sort_values("stop_sequence")
@@ -152,7 +154,7 @@ def _stations(trips, times, stops) -> pd.DataFrame:
         parts.append(
             pd.DataFrame(
                 {
-                    "route_id": f"line-{number}",
+                    "route_id": line,
                     "position": range(len(found)),
                     "name": name.str.removesuffix(" -").str.removesuffix(" Station"),
                     "lat": found["stop_lat"].astype(float),

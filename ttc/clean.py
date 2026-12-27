@@ -26,7 +26,16 @@ COLUMNS = {
     "vehicle": "vehicle",
 }
 
-LINES = {"YU": "1", "YUS": "1", "BD": "2", "B/D": "2", "SHP": "4", "EC": "5", "FW": "6"}
+LINES = {
+    "YU": "1",
+    "YUS": "1",
+    "BD": "2",
+    "B/D": "2",
+    "SRT": "3",  # closed in 2023
+    "SHP": "4",
+    "EC": "5",
+    "FW": "6",
+}
 NIGHT_STREETCARS = {"301", "304", "305", "306", "310", "312"}
 
 # A delay code is built from parts: MFUI is M (miscellaneous), F (bus), UI (ill customer).
@@ -111,7 +120,7 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
     # The number decides between bus and streetcar: buses that replace a streetcar route are in
     # the bus file under its number. A report without a number stays with its file.
     rail = raw["kind"].isin(["subway", "lrt"])
-    number = raw["line"].str.extract(r"^\s*(\d{1,3})(?!\d)")[0].str.lstrip("0")
+    number = raw["line"].str.extract(r"^\s*0*([1-9]\d{0,2})(?!\d)")[0]
     number = number.mask(rail, raw["line"].str.strip().map(LINES))
     streetcar = number.str.fullmatch(r"5\d\d") | number.isin(NIGHT_STREETCARS)
     mode = raw["kind"].mask(number.notna(), "bus").mask(streetcar, "streetcar").mask(rail, "line")

@@ -1,5 +1,9 @@
-import pandas as pd
+from datetime import date
 
+import pandas as pd
+import pytest
+
+from ttc import download
 from ttc.download import in_toronto
 
 
@@ -25,3 +29,14 @@ def test_every_hour_is_there_once_when_the_clocks_change():
     assert autumn["time"].dt.hour.tolist() == [0, 1, 2]
     assert autumn["temperature"].tolist() == [1, 2.5, 4]
     assert autumn["precipitation"].sum() == 2
+
+
+def test_missing_weather_stops_the_update(monkeypatch):
+    class Empty:
+        def json(self):
+            columns = ["time", "temperature_2m", "precipitation", "rain"]
+            return {"hourly": {name: [] for name in columns}}
+
+    monkeypatch.setattr(download, "_get", lambda *_, **__: Empty())
+    with pytest.raises(RuntimeError, match="gaps"):
+        download.weather(date(2026, 1, 1), date(2026, 2, 1))

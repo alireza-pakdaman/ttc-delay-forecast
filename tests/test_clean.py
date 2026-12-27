@@ -42,6 +42,7 @@ def test_the_number_decides_between_bus_and_streetcar(tmp_path):
     table = tidy(tmp_path, bus=OLD)
     assert table["mode"].tolist() == ["bus", "streetcar"]
     assert table["route_id"].tolist() == ["bus-52", "streetcar-504"]
+    assert pd.isna(tidy(tmp_path, bus=OLD.replace(",52,", ",0,")).iloc[0].route_id)
 
 
 def test_a_report_without_a_number_or_delay_is_kept(tmp_path):
@@ -66,10 +67,15 @@ def test_subway_lines(tmp_path):
     header = "Date,Time,Day,Station,Code,Min Delay,Min Gap,Bound,Line,Vehicle\n"
     rows = [
         f"2024-01-02,08:0{i},Tuesday,BLOOR STATION,MUI,5,8,N,{line},5400"
-        for i, line in enumerate(["YU", "BD", "YU/BD", "SHP"])
+        for i, line in enumerate(["YU", "BD", "YU/BD", "SHP", "SRT"])
     ]
     table = tidy(tmp_path, subway=header + "\n".join(rows))
-    assert table["route_id"].dropna().tolist() == ["line-1", "line-2", "line-4"]
+    assert table["route_id"].dropna().tolist() == [
+        "line-1",
+        "line-2",
+        "line-4",
+        "line-3",  # closed in 2023
+    ]
     assert set(table["mode"]) == {"line"}
 
 

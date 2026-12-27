@@ -10,10 +10,10 @@ from ttc.stations import match
 LINES = {"1": "Line 1", "2": "Line 2", "4": "Line 4", "5": "Line 5", "6": "Line 6"}
 
 
-def feed(path, trips):
+def feed(path, trips, lines=tuple(LINES)):
     """A tiny GTFS file. trips: route, service, first departure, second departure."""
     routes = [f"{n},{n},{name},1" for n, name in LINES.items()] + ["52,52,Lawrence West,3"]
-    trips = [(n, "wk", "08:00:00", "08:10:00") for n in LINES] + trips
+    trips = [(n, "wk", "08:00:00", "08:10:00") for n in lines] + trips
     tables = {
         "routes": ["route_id,route_short_name,route_long_name,route_type", *routes],
         "trips": ["route_id,service_id,trip_id,direction_id,shape_id"]
@@ -75,6 +75,12 @@ def test_routes_and_stations(tmp_path):
     assert (route["mode"], route["number"], route["name"]) == ("bus", "52", "Lawrence West")
     line = schedule.stations[schedule.stations.route_id == "line-1"]
     assert line["name"].tolist() == ["St Clair West", "St Clair"]
+
+
+def test_a_route_without_a_trip_is_left_out(tmp_path):
+    schedule = feed(tmp_path / "gtfs.zip", [], lines=("1", "2"))
+    assert schedule.routes["id"].tolist() == ["line-1", "line-2"]
+    assert schedule.stations["route_id"].unique().tolist() == ["line-1", "line-2"]
 
 
 def test_thin_keeps_corners_and_drops_points_on_the_way():

@@ -13,11 +13,13 @@ from .schedule import Schedule
 from .service_day import HOURS, KINDS, TORONTO, today
 
 
-def _last_full_month(delays: pd.DataFrame) -> pd.Period:
-    """The newest month that is complete in the files of every mode."""
-    newest = delays.groupby("mode")["service_date"].max().min()
+def last_full_month(raw: pd.DataFrame) -> pd.Period:
+    """The newest month that is complete in all four data sets, which the city does not replace at
+    the same moment. A small one may have no delay on the very last day.
+    """
+    newest = pd.to_datetime(raw["date"].str[:10]).groupby(raw["kind"]).max().min()
     month = newest.to_period("M")
-    return month if newest == month.to_timestamp(how="end").normalize() else month - 1
+    return month if newest.day >= month.days_in_month - 2 else month - 1
 
 
 def _usual(schedule: Schedule, history: History) -> pd.DataFrame:
@@ -39,14 +41,15 @@ def _usual(schedule: Schedule, history: History) -> pd.DataFrame:
 def update() -> None:
     files = download.delay_files()
     with ProcessPoolExecutor() as pool:  # reading Excel files is the slow part
-        delays = clean(pd.concat(pool.map(read, *zip(*files, strict=True)), ignore_index=True))
+        raw = pd.concat(pool.map(read, *zip(*files, strict=True)), ignore_index=True)
+    delays = clean(raw)
     print(f"{len(delays):,} reports from {len(files)} files")
 
     schedule = Schedule(download.schedule_file())
     station = stations.match(delays["place"], delays["route_id"], schedule.stations)
     delays["place"] = delays["place"].where(delays["mode"] != "line", station)
 
-    last = _last_full_month(delays)
+    last = last_full_month(raw)
     counts = (delays["minutes"] >= DELAY) & delays["route_id"].isin(schedule.routes["id"])
     history = History.of(delays[counts], last.to_timestamp(how="end").normalize())
 

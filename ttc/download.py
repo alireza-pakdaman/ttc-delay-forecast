@@ -102,6 +102,11 @@ def weather(start: date, end: date, days_ahead: int = 0) -> pd.DataFrame:
     parts = [pd.DataFrame(answer.json()["hourly"]) for answer in answers]
     table = pd.concat(parts, ignore_index=True)
     table.columns = ["time", "temperature", "precipitation", "rain"]
+    table = table.dropna()
+    if len(table) < 0.99 * 24 * (end - start).days:
+        raise RuntimeError(
+            "The weather has gaps. Without this check they would look like fine days."
+        )
     return in_toronto(table)
 
 
@@ -109,7 +114,6 @@ def in_toronto(table: pd.DataFrame) -> pd.DataFrame:
     """From UTC to local time, with every hour once: in November one comes twice, in March one is
     missing.
     """
-    table = table.dropna(subset="temperature")
     utc = pd.to_datetime(table["time"], utc=True)
     local = utc.dt.tz_convert(TORONTO).dt.tz_localize(None).rename("time")
     amounts = {"temperature": "mean", "precipitation": "sum", "rain": "sum"}
