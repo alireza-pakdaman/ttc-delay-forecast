@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from .service_day import today
 from .settings import DATA
 
 CITY = "https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/package_show"
@@ -83,14 +84,13 @@ def weather(start: date, end: date, days_ahead: int = 0) -> pd.DataFrame:
     suffix = f"_previous_day{days_ahead}" if days_ahead else ""
     hourly = ",".join(column + suffix for column in WEATHER_COLUMNS)
     place = {"latitude": 43.70, "longitude": -79.40, "timezone": "America/Toronto"}
-    today = date.today()
 
     if days_ahead:
         answers = [
             _get(WEATHER_AS_FORECAST, hourly=hourly, start_date=start, end_date=end, **place)
         ]
     else:
-        recent = today - timedelta(days=30)
+        recent = today() - timedelta(days=30)
         past = {"start_date": start, "end_date": recent}
         coming = {"start_date": recent + timedelta(days=1), "end_date": end}
         answers = [

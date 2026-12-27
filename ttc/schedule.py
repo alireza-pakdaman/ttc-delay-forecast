@@ -102,9 +102,10 @@ def _paths(trips, shapes, most=3) -> dict[str, str]:
     outbound = trips[trips["direction_id"] == "0"]
     used = outbound.groupby(["id", "shape_id"]).size().rename("n").reset_index()
     used = used.sort_values("n", ascending=False).groupby("id").head(most)
+    shapes = shapes[shapes["shape_id"].isin(used["shape_id"])].sort_values("shape_pt_sequence")
     points = {
         shape: group[["shape_pt_lon", "shape_pt_lat"]].to_numpy()
-        for shape, group in shapes[shapes["shape_id"].isin(used["shape_id"])].groupby("shape_id")
+        for shape, group in shapes.groupby("shape_id")
     }
     return {
         route: json.dumps([thin(points[s]).round(4).tolist() for s in group["shape_id"]])

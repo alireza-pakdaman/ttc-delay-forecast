@@ -96,7 +96,9 @@ def test_forecast_has_the_parts_for_seven_days(client):
     assert found["conditions"]["cold"][0] == [2.0] * 24
     assert np.array(found["routes"]["bus-52"]["usual"]).shape == (3, 24)
     assert found["routes"]["bus-52"]["usual"][0][0] == 0.1
+    assert found["routes"]["bus-52"]["cause"] == "Cleaning"
     assert found["routes"]["bus-9"]["usual"] is None
+    assert found["routes"]["bus-9"]["cause"] is None
     assert found["routes"]["bus-9"]["trips"][2] == [4.0] * 24
 
 

@@ -20,6 +20,7 @@ from sklearn.linear_model import PoissonRegressor
 from .service_day import DAY_START, HOURS, KINDS, day_kind, holiday_names
 
 DELAY = 5  # a delay counts from this many minutes
+FORECAST_DAYS = 7
 
 MEMORY = 730  # days of history behind the normal rates
 HALF_LIFE_SHAPE = 365  # days: how a route's delays spread over the day changes slowly

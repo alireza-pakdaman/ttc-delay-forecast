@@ -4,6 +4,7 @@ from importlib.resources import files
 
 import pandas as pd
 import psycopg
+from psycopg.rows import dict_row
 
 from .settings import DATABASE_URL
 
@@ -12,9 +13,9 @@ def connect() -> psycopg.Connection:
     return psycopg.connect(DATABASE_URL)
 
 
-def query(conn: psycopg.Connection, sql: str, **params) -> pd.DataFrame:
-    cursor = conn.execute(sql, params)
-    return pd.DataFrame(cursor.fetchall(), columns=[column.name for column in cursor.description])
+def query(conn: psycopg.Connection, sql: str, **params) -> list[dict]:
+    with conn.cursor(row_factory=dict_row) as cursor:
+        return cursor.execute(sql, params).fetchall()
 
 
 def copy(conn: psycopg.Connection, name: str, table: pd.DataFrame) -> None:

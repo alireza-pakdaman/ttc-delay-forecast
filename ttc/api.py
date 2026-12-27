@@ -11,8 +11,8 @@ import pandas as pd
 from flask import Flask, abort, send_from_directory
 
 from . import model
-from .model import CONDITIONS, DELAY
-from .service_day import HOURS, day_kind, holiday_names, today
+from .model import CONDITIONS, DELAY, FORECAST_DAYS
+from .service_day import DAY_START, HOURS, day_kind, holiday_names, today
 from .store import connect, query
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -20,6 +20,16 @@ WEB = Path(__file__).parent.parent / "web" / "dist"
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False
 app.json.compact = True
+
+# The delays that count in the last twelve months of the files, of one route or of all.
+YEAR = """
+    year AS (
+        SELECT d.* FROM delays d, state s
+        WHERE d.minutes >= %(delay)s
+          AND d.service_date > s.data_until - interval '1 year' AND d.service_date <= s.data_until
+          AND (%(route)s::text IS NULL OR d.route_id = %(route)s)
+    )
+"""
 
 
 @app.get("/api/routes.json")
@@ -34,10 +44,7 @@ def routes():
             FROM stations GROUP BY route_id
             """,
         )
-    return {
-        "routes": found.to_dict("records"),
-        "stations": dict(zip(stations["route_id"], stations["stops"], strict=True)),
-    }
+    return {"routes": found, "stations": {row["route_id"]: row["stops"] for row in stations}}
 
 
 @app.get("/api/forecast.json")
@@ -49,7 +56,7 @@ def forecast():
     "what if it snows?" without asking the server.
     """
     with connect() as conn:
-        state = query(conn, "SELECT updated, data_until, effects FROM state").iloc[0]
+        (state,) = query(conn, "SELECT updated, data_until, effects FROM state")
         weather = query(
             conn,
             """
@@ -58,23 +65,33 @@ def forecast():
             """,
             start=today() - timedelta(days=30),
         )
-        usual = query(
+        found = query(
             conn,
-            """
-            SELECT route_id,
-                   array_agg(round(chance::numeric, 4)::float ORDER BY kind, hour) AS chance,
+            f"""
+            WITH {YEAR},
+            reasons AS (
+                SELECT route_id, mode() WITHIN GROUP (ORDER BY cause) AS cause
+                FROM year GROUP BY route_id
+            )
+            SELECT route_id, cause,
+                   array_agg(round(chance::numeric, 4)::float ORDER BY kind, hour) AS usual,
                    array_agg(round(trips::numeric, 1)::float ORDER BY kind, hour) AS trips
-            FROM usual GROUP BY route_id ORDER BY route_id
+            FROM usual LEFT JOIN reasons USING (route_id)
+            GROUP BY route_id, cause ORDER BY route_id
             """,
+            route=None,
+            delay=DELAY,
         )
+
+    weather = pd.DataFrame(weather, columns=["time", "temperature", "precipitation", "rain"])
     # Only days with weather for all 24 hours: the last one ends at 2 AM on the next date.
     last = (weather["time"].max() - timedelta(hours=HOURS[-1])).normalize()
-    days = pd.date_range(today(), last)[:7]
+    days = pd.date_range(today(), last)[:FORECAST_DAYS]
     if days.empty:
         abort(503, "The weather forecast has run out. Run: python -m ttc update")
 
     seen = model.conditions(weather, days).round(1)
-    hours = days.repeat(24) + pd.to_timedelta(list(HOURS) * len(days), unit="h")
+    hours = days.repeat(len(HOURS)) + pd.to_timedelta(list(HOURS) * len(days), unit="h")
     air = weather.set_index("time")["temperature"].reindex(hours).round(1)
     return {
         "updated": state["updated"].isoformat(timespec="minutes"),
@@ -83,70 +100,41 @@ def forecast():
             {"date": str(day.date()), "kind": int(kind), "holiday": holiday}
             for day, kind, holiday in zip(days, day_kind(days), holiday_names(days), strict=True)
         ],
-        "temperature": _by_day(air.to_list()),
+        "temperature": _lists_of_24(air.to_list()),
         "conditions": {
             name: seen[:, :, i].tolist() for i, name in enumerate(CONDITIONS) if name != "holiday"
         },
         "effects": state["effects"],
         "routes": {
-            row.route_id: {
-                "usual": _by_day(row.chance) if row.chance[0] is not None else None,
-                "trips": _by_day(row.trips),
+            row["route_id"]: {
+                "usual": None if row["usual"][0] is None else _lists_of_24(row["usual"]),
+                "trips": _lists_of_24(row["trips"]),
+                "cause": row["cause"],
             }
-            for row in usual.itertuples()
+            for row in found
         },
     }
 
 
-def _by_day(values: list) -> list[list]:
+def _lists_of_24(values: list) -> list[list]:
     return [values[start : start + 24] for start in range(0, len(values), 24)]
 
 
-# The last twelve months in the files, and the reports that count as a delay.
-YEAR = """
-    year AS (
-        SELECT d.* FROM delays d, state s
-        WHERE d.minutes >= %(delay)s
-          AND d.service_date > s.data_until - interval '1 year' AND d.service_date <= s.data_until
-          AND (%(route)s::text IS NULL OR d.route_id = %(route)s)
-    )
-"""
-
-CAUSES = f"""
-    WITH {YEAR}
-    SELECT cause, count(*) AS delays,
-           percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes) AS typical
-    FROM year WHERE cause IS NOT NULL
-    GROUP BY cause ORDER BY delays DESC
-"""
-
-WEEK = f"""
-    WITH {YEAR}
-    SELECT extract(isodow FROM service_date)::int - 1 AS weekday, hour, count(*) AS delays
-    FROM year GROUP BY 1, 2
-"""
-
-PLACES = f"""
-    WITH {YEAR}
-    SELECT place, count(*) AS delays FROM year
-    WHERE place IS NOT NULL
-    GROUP BY place ORDER BY delays DESC, place LIMIT %(most)s
-"""
-
-MONTHS = """
-    SELECT m::date AS month, count(d.service_date) AS delays
-    FROM state s
-    CROSS JOIN generate_series('2014-01-01', s.data_until, interval '1 month') AS m
-    LEFT JOIN delays d ON d.service_date >= m AND d.service_date < m + interval '1 month'
-        AND d.minutes >= %(delay)s AND d.route_id = %(route)s
-    GROUP BY m ORDER BY m
-"""
-
-
-def _week(found: pd.DataFrame) -> list[list[int]]:
+def _week(conn, asked: dict) -> list[list[int]]:
     """Delays by weekday (Monday first) and hour, as 7 lists of 24."""
-    table = found.pivot(index="weekday", columns="hour", values="delays")
-    return table.reindex(index=range(7), columns=HOURS).fillna(0).astype(int).values.tolist()
+    found = query(
+        conn,
+        f"""
+        WITH {YEAR}
+        SELECT extract(isodow FROM service_date)::int AS weekday, hour, count(*) AS delays
+        FROM year GROUP BY 1, 2
+        """,
+        **asked,
+    )
+    week = [[0] * len(HOURS) for _ in range(7)]
+    for row in found:
+        week[row["weekday"] - 1][row["hour"] - DAY_START] = row["delays"]
+    return week
 
 
 @app.get("/api/routes/<route>.json")
@@ -154,16 +142,46 @@ def route(route: str):
     """The record of one route: when, why and where it was delayed in the last twelve months."""
     asked = {"route": route, "delay": DELAY}
     with connect() as conn:
-        if query(conn, "SELECT 1 FROM routes WHERE id = %(route)s", route=route).empty:
+        if not query(conn, "SELECT 1 FROM routes WHERE id = %(route)s", route=route):
             abort(404)
-        # Every station of a line, so that the page can also show the quiet ones.
-        most = 100 if route.startswith("line-") else 8
-        months = query(conn, MONTHS, **asked)
+        causes = query(
+            conn,
+            f"""
+            WITH {YEAR}
+            SELECT cause, count(*) AS delays,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes) AS typical
+            FROM year WHERE cause IS NOT NULL
+            GROUP BY cause ORDER BY delays DESC, cause
+            """,
+            **asked,
+        )
+        places = query(
+            conn,
+            f"""
+            WITH {YEAR}
+            SELECT place, count(*) AS delays FROM year WHERE place IS NOT NULL
+            GROUP BY place ORDER BY delays DESC, place LIMIT 10
+            """,
+            **asked,
+        )
+        months = query(
+            conn,
+            """
+            SELECT count(d.service_date) AS delays
+            FROM state s
+            CROSS JOIN generate_series('2014-01-01', s.data_until, interval '1 month') AS month
+            LEFT JOIN delays d
+                ON d.service_date >= month AND d.service_date < month + interval '1 month'
+                AND d.minutes >= %(delay)s AND d.route_id = %(route)s
+            GROUP BY month ORDER BY month
+            """,
+            **asked,
+        )
         return {
-            "week": _week(query(conn, WEEK, **asked)),
-            "causes": query(conn, CAUSES, **asked).to_dict("records"),
-            "places": query(conn, PLACES, **asked, most=most).to_dict("records"),
-            "months": months["delays"].to_list(),
+            "week": _week(conn, asked),
+            "causes": causes,
+            "places": places,
+            "months": [row["delays"] for row in months],
         }
 
 
@@ -172,32 +190,20 @@ def history():
     """The whole network: delays per month since 2014, and the last twelve months in detail."""
     asked = {"route": None, "delay": DELAY}
     with connect() as conn:
-        reports = query(conn, "SELECT count(*) AS n, min(service_date) AS first FROM delays").iloc[
-            0
-        ]
+        (reports,) = query(conn, "SELECT count(*) AS n FROM delays")
         months = query(
             conn,
             """
-            SELECT mode, date_trunc('month', service_date)::date AS month, count(*) AS delays
-            FROM delays, state
-            WHERE minutes >= %(delay)s AND service_date BETWEEN '2014-01-01' AND data_until
-            GROUP BY 1, 2
-            """,
-            **asked,
-        ).pivot(index="month", columns="mode", values="delays")
-        ranking = query(
-            conn,
-            f"""
-            WITH {YEAR},
-            per_route AS (
-                SELECT route_id, count(*) AS delays,
-                       percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes) AS typical,
-                       mode() WITHIN GROUP (ORDER BY cause) AS cause
-                FROM year GROUP BY route_id
+            WITH per_month AS (
+                SELECT mode, date_trunc('month', service_date) AS month, count(*) AS delays
+                FROM delays WHERE minutes >= %(delay)s GROUP BY 1, 2
             )
-            SELECT id, delays, typical, cause
-            FROM per_route JOIN routes ON routes.id = route_id
-            ORDER BY delays DESC
+            SELECT mode, array_agg(coalesce(delays, 0) ORDER BY month) AS delays
+            FROM state s
+            CROSS JOIN generate_series('2014-01-01', s.data_until, interval '1 month') AS month
+            CROSS JOIN (SELECT DISTINCT mode FROM delays) AS modes
+            LEFT JOIN per_month USING (mode, month)
+            GROUP BY mode
             """,
             **asked,
         )
@@ -206,26 +212,37 @@ def history():
             f"""
             WITH {YEAR}
             SELECT mode, cause, count(*) AS delays FROM year WHERE cause IS NOT NULL
-            GROUP BY mode, cause ORDER BY delays DESC
+            GROUP BY mode, cause ORDER BY delays DESC, cause
             """,
             **asked,
         )
-        week = query(conn, WEEK, **asked)
-    return {
-        "reports": int(reports["n"]),
-        "first": str(reports["first"]),
-        "months": {mode: months[mode].fillna(0).astype(int).to_list() for mode in months},
-        "week": _week(week),
-        "causes": causes.to_dict("records"),
-        "routes": ranking.to_dict("records"),
-    }
+        ranking = query(
+            conn,
+            f"""
+            WITH {YEAR}
+            SELECT routes.id, count(*) AS delays,
+                   percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes) AS typical,
+                   mode() WITHIN GROUP (ORDER BY cause) AS cause
+            FROM year JOIN routes ON routes.id = route_id
+            GROUP BY routes.id ORDER BY delays DESC, routes.id
+            """,
+            **asked,
+        )
+        return {
+            "reports": reports["n"],
+            "months": {row["mode"]: row["delays"] for row in months},
+            "week": _week(conn, asked),
+            "causes": causes,
+            "routes": ranking,
+        }
 
 
 @app.get("/api/accuracy.json")
 def accuracy():
     """How the forecast did over the last twelve months."""
     with connect() as conn:
-        return query(conn, "SELECT accuracy FROM state")["accuracy"].iloc[0]
+        (state,) = query(conn, "SELECT accuracy FROM state")
+        return state["accuracy"]
 
 
 @app.get("/")
@@ -235,9 +252,10 @@ def page(path: str = "index.html"):
 
 
 def export(folder: Path) -> None:
+    """Save every answer of the API as a file with the same address."""
     client = app.test_client()
     with connect() as conn:
-        ids = query(conn, "SELECT id FROM routes ORDER BY id")["id"]
+        ids = [row["id"] for row in query(conn, "SELECT id FROM routes ORDER BY id")]
     names = ["forecast", "routes", "history", "accuracy", *(f"routes/{id}" for id in ids)]
     for name in names:
         answer = client.get(f"/api/{name}.json")

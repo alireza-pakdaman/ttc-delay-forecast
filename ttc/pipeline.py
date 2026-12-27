@@ -8,11 +8,9 @@ from psycopg.types.json import Jsonb
 
 from . import download, evaluate, model, stations, store
 from .clean import clean, read
-from .model import CONDITIONS, DELAY, FACTOR_MONTHS, History
+from .model import CONDITIONS, DELAY, FACTOR_MONTHS, FORECAST_DAYS, History
 from .schedule import Schedule
 from .service_day import HOURS, KINDS, TORONTO, today
-
-FORECAST_DAYS = 7
 
 
 def _last_full_month(delays: pd.DataFrame) -> pd.Period:
