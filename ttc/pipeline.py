@@ -61,7 +61,8 @@ def update() -> None:
     as_forecast = download.weather(
         tested[0].start_time.date() - before, last.end_time.date() + timedelta(days=1), days_ahead=1
     )
-    accuracy = evaluate.report(history, evaluate.replay(history, evidence, as_forecast), weather)
+    replayed = evaluate.replay(history, evidence, as_forecast)
+    accuracy = evaluate.report(history, replayed, weather, schedule.trips)
     print(f"learned from {months[-FACTOR_MONTHS]} to {last}, checked on {tested[0]} to {last}")
 
     state = {

@@ -10,13 +10,13 @@ import pandas as pd
 
 from . import model
 from .model import CONDITIONS, FACTOR_MONTHS, History
-from .service_day import DAY_START, KINDS, day_kind
+from .service_day import DAY_START, HOURS, KINDS, day_kind
 
 MONTHS = 12
 TOP = {"line": 1, "streetcar": 3, "bus": 10}  # how many routes to pick for a rush hour
 RUSH = slice(15 - DAY_START, 19 - DAY_START)  # 3 PM to 7 PM
 STEPS = [0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3]  # borders between groups of forecasts
-SNOW_DAY = 5  # cm
+BAD = {"snow": 5, "cold": 5, "heat": 3, "rain": 5}  # CONDITIONS from which an hour is bad
 
 COMPARED = ("forecast", "average")
 
@@ -78,44 +78,72 @@ def _picks(chance: np.ndarray, happened: np.ndarray, top: int) -> np.ndarray:
     return np.take_along_axis(happened[:, :, RUSH].any(axis=2), best, axis=0).sum(axis=0)
 
 
-def _at_random(chance: np.ndarray, happened: np.ndarray, top: int) -> np.ndarray:
-    """The same for routes picked at random."""
-    known = ~np.isnan(chance[:, :, 0])
-    return top * (happened[:, :, RUSH].any(axis=2) & known).sum(axis=0) / known.sum(axis=0)
+def _at_random(happened: np.ndarray, running: np.ndarray, top: int) -> np.ndarray:
+    """The same for routes picked at random from those that are running in the rush."""
+    return top * (happened[:, :, RUSH].any(axis=2) & running).sum(axis=0) / running.sum(axis=0)
 
 
-def _log_loss(chance: np.ndarray, happened: np.ndarray) -> float:
-    chance = chance.clip(1e-5, 1 - 1e-5)
-    return float(-np.log(np.where(happened, chance, 1 - chance)).mean())
+def _running_in_rush(trips: pd.DataFrame, routes: np.ndarray) -> np.ndarray:
+    """Which routes have a trip in the afternoon rush, as routes x kinds of day.
+
+    trips: Schedule.trips. The night buses would make picking at random look worse than it is.
+    """
+    rush = trips[trips["hour"].isin(HOURS[RUSH])]
+    found = rush.pivot_table("trips", "route_id", "kind", aggfunc="sum")
+    return (found.reindex(index=routes, columns=range(len(KINDS))) > 0).to_numpy()
 
 
-def _interval(per_day: np.ndarray, draws: int = 2000) -> list[float]:
-    """A 95 % interval for the mean over days, from drawing the days again and again."""
-    picks = np.random.default_rng(0).integers(len(per_day), size=(draws, len(per_day)))
-    return [round(float(q), 2) for q in np.quantile(per_day[picks].mean(axis=1), [0.025, 0.975])]
+def _by_weather(part: dict, known: np.ndarray, seen: np.ndarray) -> dict:
+    """Hours with a delay, added up over all routes, in the hours of each kind of bad weather."""
+    amount = {name: seen[:, :, i] for i, name in enumerate(CONDITIONS)}
+    hours = {name: amount[name] >= least for name, least in BAD.items()}
+    hours["other"] = ~np.any(list(hours.values()), axis=0)
+    return {
+        name: {"hours": int(chosen.sum())}
+        | {
+            key: round(float(np.where(known, part[key], 0)[:, chosen].sum()), 1)
+            for key in ("happened", *COMPARED)
+        }
+        for name, chosen in hours.items()
+    }
 
 
-def report(history: History, replayed: dict, weather: pd.DataFrame) -> dict:
+def _snow_per_day(weather: pd.DataFrame, days: pd.DatetimeIndex) -> np.ndarray:
+    """cm of new snow in each service day."""
+    snow = model.snowfall(weather.set_index("time"))
+    day = (snow.index - pd.Timedelta(hours=DAY_START)).normalize()
+    return snow.groupby(day).sum().reindex(days, fill_value=0).to_numpy()
+
+
+def _worst_day(part: dict, known: np.ndarray, days: pd.DatetimeIndex, snow: np.ndarray) -> dict:
+    """The day with the most hours with a delay, added up over all routes, and what was expected."""
+    daily = {
+        name: np.where(known, part[name], 0).sum(axis=(0, 2)) for name in ("happened", *COMPARED)
+    }
+    worst = int(daily["happened"].argmax())
+    return {"date": str(days[worst].date()), "snow": round(float(snow[worst]), 1)} | {
+        name: round(float(hours[worst]), 1) for name, hours in daily.items()
+    }
+
+
+def report(history: History, replayed: dict, weather: pd.DataFrame, trips: pd.DataFrame) -> dict:
     """The numbers on the accuracy page and in the README. weather: as it turned out."""
     days = history.days[-next(iter(replayed.values()))["happened"].shape[1] :]
-    seen = model.conditions(weather, days)
-    snow = seen[:, :, list(CONDITIONS).index("snow")].max(axis=1)
+    seen, snow = model.conditions(weather, days), _snow_per_day(weather, days)
+    routes = np.array(history.routes)
 
     modes = {}
     for mode, part in replayed.items():
         happened, top = part["happened"], TOP[mode]
         known = ~np.isnan(part["forecast"])
-        picks = {name: _picks(part[name], happened, top) for name in COMPARED}
-        random = _at_random(part["forecast"], happened, top)
+        in_rush = _running_in_rush(trips, routes[history.modes == mode])[:, day_kind(days)]
+        random = _at_random(happened, in_rush & known[:, :, 0], top)
+        picks = {name: _picks(part[name], happened, top) for name in COMPARED} | {"random": random}
         said, true = part["forecast"][known], happened[known]
         group = np.digitize(said, STEPS)
         modes[mode] = {
-            "routes": int(known.any(axis=(1, 2)).sum()),
             "top": top,
-            "picks": {name: round(float(p.mean()), 2) for name, p in picks.items()}
-            | {"random": round(float(random.mean()), 2)},
-            "picks_gain": _interval(picks["forecast"] - picks["average"]),
-            "log_loss": {name: round(_log_loss(part[name][known], true), 4) for name in COMPARED},
+            "picks": {name: round(float(right.mean()), 2) for name, right in picks.items()},
             "calibration": [
                 {
                     "said": round(float(said[group == g].mean()), 4),
@@ -124,16 +152,7 @@ def report(history: History, replayed: dict, weather: pd.DataFrame) -> dict:
                 }
                 for g in np.unique(group)
             ],
-            # Hours with a delay, added up over all routes, for each day.
-            "daily": {
-                name: np.where(known, part[name], 0).sum(axis=(0, 2)).round(1).tolist()
-                for name in ("happened", *COMPARED)
-            },
+            "weather": _by_weather(part, known, seen),
+            "worst": _worst_day(part, known, days, snow),
         }
-    return {
-        "from": str(days[0].date()),
-        "to": str(days[-1].date()),
-        "snow": snow.round(1).tolist(),
-        "snow_day": SNOW_DAY,
-        "modes": modes,
-    }
+    return {"from": str(days[0].date()), "to": str(days[-1].date()), "modes": modes}
