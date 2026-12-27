@@ -22,7 +22,9 @@ from .service_day import DAY_START, HOURS, KINDS, day_kind, holiday_names
 DELAY = 5  # a delay counts from this many minutes
 FORECAST_DAYS = 7
 
-# Set by hand. Half or double of any of these changes the top ten in the replay by less than 0.05.
+# The half-lives, PULL_SHAPE and FACTOR_PULL were compared on December 2024 to November 2025, the
+# twelve months before the replay. The others are first guesses. Half or double of any of them
+# changes the top ten in the replay by less than 0.05.
 MEMORY = 730  # days of history behind the normal rates
 HALF_LIFE_SHAPE = 365  # days: how a route's delays spread over the day changes slowly
 HALF_LIFE_LEVEL = 60  # days: how many it has changes faster
