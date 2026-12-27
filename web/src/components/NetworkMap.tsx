@@ -3,7 +3,7 @@ import { zoom, type ZoomBehavior } from 'd3-zoom';
 import { type PointerEvent, type SyntheticEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { link, useAddress } from '../address';
 import type { Mode, Route, Routes } from '../api';
-import { heat, type Measure, type Outlook, percent, STEPS, valueOf } from '../forecast';
+import { heat, type Measure, missing, type Outlook, show, STEPS, valueOf } from '../forecast';
 import outline from '../outline.json';
 import { hourName } from '../time';
 import { fullName } from './RouteName';
@@ -50,7 +50,7 @@ export function NetworkMap({ network, outlook, measure, hour }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const layer = useRef<SVGGElement>(null);
   const zoomer = useRef<ZoomBehavior<SVGSVGElement, unknown>>(null);
-  const [hovered, setHovered] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [hovered, setHovered] = useState<{ id: string; x: number; y: number; right: boolean } | null>(null);
   const shapes = useMemo(
     () => new Map(network.routes.map((route) => [route.id, route.paths.map(draw).join('')])),
     [network],
@@ -59,6 +59,7 @@ export function NetworkMap({ network, outlook, measure, hour }: Props) {
   useEffect(() => {
     const behavior = zoom<SVGSVGElement, unknown>()
       .scaleExtent([1, 8])
+      .clickDistance(4) // a hand moves a little during a click
       // Scrolling and one finger move the page. Zoom with a pinch, or with ctrl or cmd held.
       .filter((event) =>
         event.type === 'wheel'
@@ -96,7 +97,8 @@ export function NetworkMap({ network, outlook, measure, hour }: Props) {
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
     const id = routeAt(event);
     const box = event.currentTarget.getBoundingClientRect();
-    setHovered(id ? { id, x: event.clientX - box.left, y: event.clientY - box.top } : null);
+    const [x, y] = [event.clientX - box.left, event.clientY - box.top];
+    setHovered(id ? { id, x, y, right: x > box.width / 2 } : null);
   }
 
   // The list has a real link for each route. This is a shortcut for the mouse and for touch.
@@ -127,7 +129,8 @@ export function NetworkMap({ network, outlook, measure, hour }: Props) {
           {Object.values(network.stations).map((stops) =>
             stops.map(([name, lon, lat]) => {
               const [x, y] = project([lon, lat]);
-              return <path key={`${name}${lon}`} className="station" d={`M${x} ${y}h0`} />;
+              // A dot is a line with round ends. Safari draws it far too large if its length is 0.
+              return <path key={`${name}${lon}`} className="station" d={`M${x} ${y}h.001`} />;
             }),
           )}
           {found && (
@@ -145,8 +148,8 @@ export function NetworkMap({ network, outlook, measure, hour }: Props) {
         </g>
       </svg>
       {found && hovered && (
-        <div className="tip" style={{ left: hovered.x, top: hovered.y }}>
-          <strong>{describe(found, measure)}</strong> {fullName(found.route)}
+        <div className={`tip${hovered.right ? ' left' : ''}`} style={{ left: hovered.x, top: hovered.y }}>
+          {fullName(found.route)}: <strong>{describe(found, measure)}</strong>
         </div>
       )}
       <Scale measure={measure} />
@@ -163,10 +166,9 @@ export function NetworkMap({ network, outlook, measure, hour }: Props) {
 }
 
 function describe(item: Outlook, measure: Measure): string {
-  if (!item.running) return 'Not running';
   const value = valueOf(item, measure);
-  if (value === undefined) return 'Too new for a forecast';
-  return measure === 'chance' ? percent(value) : `${value.toFixed(1)} for every 100 trips`;
+  if (value === undefined) return missing(item);
+  return show(value, measure) + (measure === 'trips' ? ' for every 100 trips' : '');
 }
 
 /** What the colours mean. */
