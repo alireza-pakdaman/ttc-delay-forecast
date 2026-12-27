@@ -103,7 +103,8 @@ def weather(start: date, end: date, days_ahead: int = 0) -> pd.DataFrame:
     table = pd.concat(parts, ignore_index=True)
     table.columns = ["time", "temperature", "precipitation", "rain"]
     table = table.dropna()
-    if len(table) < 0.99 * 24 * (end - start).days:
+    hours = 24 * ((end - start).days + 1)
+    if len(table) < 0.999 * hours:  # a day and a half may be missing in four years
         raise RuntimeError(
             "The weather has gaps. Without this check they would look like fine days."
         )

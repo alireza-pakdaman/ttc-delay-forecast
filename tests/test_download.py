@@ -1,4 +1,5 @@
 from datetime import date
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -31,12 +32,17 @@ def test_every_hour_is_there_once_when_the_clocks_change():
     assert autumn["precipitation"].sum() == 2
 
 
-def test_missing_weather_stops_the_update(monkeypatch):
-    class Empty:
-        def json(self):
-            columns = ["time", "temperature_2m", "precipitation", "rain"]
-            return {"hourly": {name: [] for name in columns}}
+def test_a_missing_day_of_weather_stops_the_update(monkeypatch):
+    time = pd.date_range("2026-01-01", "2026-12-31T23:00", freq="h")
 
-    monkeypatch.setattr(download, "_get", lambda *_, **__: Empty())
+    def year(missing):
+        values = [1.0] * (len(time) - missing) + [None] * missing
+        hourly = {"time": time.strftime("%Y-%m-%dT%H:%M")}
+        hourly |= dict.fromkeys(["temperature_2m", "precipitation", "rain"], values)
+        answer = SimpleNamespace(json=lambda: {"hourly": hourly})
+        monkeypatch.setattr(download, "_get", lambda *_, **__: answer)
+        return download.weather(date(2026, 1, 1), date(2026, 12, 31), days_ahead=1)
+
+    assert year(missing=2)["precipitation"].sum() == len(time) - 2
     with pytest.raises(RuntimeError, match="gaps"):
-        download.weather(date(2026, 1, 1), date(2026, 2, 1))
+        year(missing=24)
