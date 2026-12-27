@@ -1,12 +1,17 @@
 import type { CSSProperties } from 'react';
 import type { Hours } from '../api';
-import { dateName, hourName, hourTick } from '../time';
+import { dateName, hourName, hourTick, isLate } from '../time';
 
 export interface Bar {
   name: string;
   value: number;
   /** A second number, in words, after the bar. */
   note?: string;
+}
+
+/** "1 delay" or "1,158 delays" */
+export function delaysOf(count: number): string {
+  return `${count.toLocaleString('en-CA')} ${count === 1 ? 'delay' : 'delays'}`;
 }
 
 /** Horizontal bars in a table, so that the numbers can be read without the bars. */
@@ -38,8 +43,7 @@ export function WeekGrid({ week }: { week: Hours[] }) {
   // The few highest hours share the strongest colour, so that one of them cannot pale the rest.
   const highest = Math.max(1, week.flat().sort((a, b) => b - a)[4] ?? 1);
   return (
-    <table className="week">
-      <caption className="hidden">Delays by weekday and hour</caption>
+    <table className="week" aria-label="Delays by weekday and hour">
       <thead>
         <tr>
           <td />
@@ -57,7 +61,7 @@ export function WeekGrid({ week }: { week: Hours[] }) {
             {hours.map((delays, hour) => (
               <td
                 key={hour}
-                data-tip={`${WEEK[day]}, ${hourName(hour)}: ${delays.toLocaleString('en-CA')} delays`}
+                data-tip={`${WEEK[day]}${isLate(hour) ? ' night' : ''}, ${hourName(hour)}: ${delaysOf(delays)}`}
                 style={{ '--share': Math.min(1, delays / highest) } as CSSProperties}
               >
                 <span className="hidden">{delays}</span>
@@ -89,7 +93,7 @@ export function Months({ title, months }: { title: string; months: number[] }) {
         {months.map((delays, i) => (
           <i
             key={i}
-            data-tip={`${name(i)}: ${delays.toLocaleString('en-CA')} delays`}
+            data-tip={`${name(i)}: ${delaysOf(delays)}`}
             style={{ '--height': `${(delays / highest) * 100}%` } as CSSProperties}
           />
         ))}

@@ -13,6 +13,7 @@ export interface WhatIf {
 export type Measure = 'chance' | 'trips';
 
 const DAYS = 7;
+const FEW_TRIPS = 4; // with fewer, one delay more or less says nothing
 const QUIET: Amounts = { holiday: 0, snow: 0, lying_snow: 0, cold: 0, heat: 0, rain: 0 };
 
 /** How many times more delays than on an ordinary day. */
@@ -66,7 +67,7 @@ export interface Outlook {
   route: Route;
   /** A trip starts in this hour or started in the hour before. */
   running: boolean;
-  /** Missing for a route that is too new. */
+  /** Missing for a route with too few reports. */
   chance?: number;
   usual?: number;
   /** Delays for every 100 scheduled trips. */
@@ -79,18 +80,26 @@ export type Factors = Record<Mode, number>;
 export function outlook(forecast: Forecast, route: Route, day: Day, hour: number, times: Factors): Outlook {
   const { usual: usualHours, trips: tripHours, cause } = forecast.routes[route.id] ?? {};
   const trips = tripHours?.[day.kind] ?? [];
-  const now = trips[hour] ?? 0;
-  const running = now + (trips[hour - 1] ?? 0) > 0;
+  const [now, before] = [trips[hour] ?? 0, trips[hour - 1] ?? 0];
+  const running = now + before > 0;
   const usual = usualHours?.[day.kind]?.[hour];
   if (usual === undefined) return { route, running };
   const expected = chance(usual, times[route.mode]);
-  const per100 = now >= 1 ? (-Math.log(1 - expected) / now) * 100 : undefined;
+  // In the last hour of a route few trips start, but those of the hour before are still on the road.
+  const busy = Math.max(now, before);
+  const per100 = busy >= FEW_TRIPS ? (-Math.log(1 - expected) / busy) * 100 : undefined;
   return { route, running, usual, chance: expected, per100, cause: cause?.toLowerCase() };
 }
 
 export function valueOf(item: Outlook, measure: Measure): number | undefined {
   if (!item.running) return undefined;
   return measure === 'chance' ? item.chance : item.per100;
+}
+
+/** Why a route has no number at this hour. */
+export function missing(item: Outlook): string {
+  if (!item.running) return 'not running at this hour';
+  return item.chance === undefined ? 'too few reports for a forecast' : 'too few trips at this hour';
 }
 
 /** Highest first, without routes that are not running or have no forecast. */
@@ -104,7 +113,8 @@ export function rank(items: Outlook[], measure: Measure): Outlook[] {
 export function routesDelayed(forecast: Forecast, routes: Route[], day: Day, whatIf?: WhatIf): Hours {
   return Array.from({ length: 24 }, (_, hour) => {
     const times = factorsAt(forecast, day, hour, whatIf);
-    return routes.reduce((sum, route) => sum + (outlook(forecast, route, day, hour, times).chance ?? 0), 0);
+    const items = routes.map((route) => outlook(forecast, route, day, hour, times));
+    return items.reduce((sum, item) => sum + (valueOf(item, 'chance') ?? 0), 0);
   });
 }
 

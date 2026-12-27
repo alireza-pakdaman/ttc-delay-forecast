@@ -19,9 +19,10 @@ const parts = new Intl.DateTimeFormat('en-CA', {
 });
 
 export function momentOf(time: Date): Moment {
-  const shifted = new Date(time.getTime() - DAY_START * 3_600_000);
-  const part = Object.fromEntries(parts.formatToParts(shifted).map((p) => [p.type, p.value]));
-  return { date: `${part.year}-${part.month}-${part.day}`, hour: Number(part.hour) };
+  const part = Object.fromEntries(parts.formatToParts(time).map((p) => [p.type, p.value]));
+  const date = `${part.year}-${part.month}-${part.day}`;
+  const hour = Number(part.hour) - DAY_START;
+  return hour >= 0 ? { date, hour } : { date: addDays(date, -1), hour: hour + 24 };
 }
 
 /** 2026-12-27T17, with 24 and 25 for the hours after midnight. */
@@ -65,9 +66,12 @@ export function dateName(date: string, options: Intl.DateTimeFormatOptions): str
   return day.toLocaleDateString('en-CA', { ...options, timeZone: 'UTC' });
 }
 
-/** "today", "tomorrow" or "Friday" */
-export function dayName(date: string, today: string): string {
-  if (date === today) return 'today';
-  if (date === addDays(today, 1)) return 'tomorrow';
-  return dateName(date, { weekday: 'long' });
+/** Midnight and 1 AM belong to the night before. */
+export const isLate = (hour: number) => hour >= 24 - DAY_START;
+
+/** "today", "tomorrow" or "Friday". From midnight to 2 AM "tonight", "tomorrow night" or "Friday night". */
+export function dayName(date: string, today: string, hour = 0): string {
+  if (date === today) return isLate(hour) ? 'tonight' : 'today';
+  const day = date === addDays(today, 1) ? 'tomorrow' : dateName(date, { weekday: 'long' });
+  return isLate(hour) ? `${day} night` : day;
 }

@@ -1,7 +1,19 @@
 import { expect, test } from 'vitest';
 import example from '../../tests/example.json';
 import type { Forecast, Route } from './api';
-import { amountsAt, chance, coming, factor, factorsAt, heat, outlook, percent, rank } from './forecast';
+import {
+  amountsAt,
+  chance,
+  coming,
+  factor,
+  factorsAt,
+  heat,
+  missing,
+  outlook,
+  percent,
+  rank,
+  routesDelayed,
+} from './forecast';
 
 const hours = (value: number) => Array<number>(24).fill(value);
 const effects = { holiday: 0, snow: 0.03, lying_snow: 0, cold: 0.02, heat: 0.1, rain: 0 };
@@ -23,7 +35,7 @@ const forecast: Forecast = {
   effects: { line: effects, streetcar: effects, bus: effects },
   routes: {
     'bus-52': { usual: [hours(0.1), hours(0.1), hours(0.05)], trips: [hours(20), hours(20), hours(10)], cause: 'Weather' },
-    'bus-9': { usual: [hours(0.05), hours(0.05), hours(0.05)], trips: [hours(2), hours(0), hours(0)], cause: null },
+    'bus-9': { usual: [hours(0.05), hours(0.05), hours(0.05)], trips: [hours(4), hours(0), hours(0)], cause: null },
     'bus-8': { usual: null, trips: [hours(2), hours(2), hours(2)], cause: null },
   },
 };
@@ -57,13 +69,29 @@ test('what if: only what goes beyond -10 and 30 degrees counts', () => {
   expect(amountsAt(forecast, weekday, 0, { snow: 0, temperature: 50 })).toMatchObject({ cold: 0, heat: 8 });
 });
 
-test('the ranking leaves out new routes and routes that do not run', () => {
+test('the ranking leaves out routes without a forecast and routes that do not run', () => {
   const times = factorsAt(forecast, weekday, 15);
   const at = (day = weekday) => ['8', '9', '52'].map((n) => outlook(forecast, route(n), day, 15, times));
   expect(rank(at(), 'chance').map((item) => item.route.number)).toEqual(['52', '9']);
   // For every trip, the small route has more delays.
   expect(rank(at(), 'trips').map((item) => item.route.number)).toEqual(['9', '52']);
   expect(rank(at(holiday), 'chance').map((item) => item.route.number)).toEqual(['52']);
+  expect(at(holiday).slice(0, 2).map(missing)).toEqual(['too few reports for a forecast', 'not running at this hour']);
+});
+
+test('delays per trip count the trips that are on the road', () => {
+  const trips = [...hours(12)];
+  trips[23] = 1; // the last one of the day
+  const late = { ...forecast, routes: { 'bus-52': { ...forecast.routes['bus-52']!, trips: [trips, trips, trips] } } };
+  const at = (hour: number) => outlook(late, route('52'), weekday, hour, factorsAt(late, weekday, hour)).per100;
+  expect(at(23)).toBeCloseTo(at(22)!);
+  expect(outlook(forecast, route('9'), weekday, 0, factorsAt(forecast, weekday, 0)).per100).toBeCloseTo(1.28, 2);
+});
+
+test('only routes that are running count as delayed', () => {
+  const routes = ['52', '9', '8'].map(route);
+  expect(routesDelayed(forecast, routes, weekday)[15]).toBeCloseTo(0.15);
+  expect(routesDelayed(forecast, routes, holiday, { snow: 0, temperature: 0 })[15]).toBeCloseTo(0.05);
 });
 
 test('after the forecast has run out, the days are ordinary ones', () => {
