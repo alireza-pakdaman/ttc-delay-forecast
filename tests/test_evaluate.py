@@ -5,14 +5,15 @@ import pandas as pd
 from made_up import END, made_up, weather
 
 from ttc import evaluate, model
-from ttc.model import CONDITIONS
+from ttc.model import CONDITIONS, History
 
 
 def test_the_replay_cannot_see_the_future(monkeypatch):
     monkeypatch.setattr(evaluate, "MONTHS", 2)
     monkeypatch.setattr(evaluate, "FACTOR_MONTHS", 3)
     history, _ = made_up()
-    table = weather(history.days[0], END)
+    table = weather(history.days[0], END, temperature=-5.0)
+    table.loc[table["time"].dt.day % 5 == 0, "precipitation"] = 1.0  # so that snow has an effect
 
     def replayed():
         months = evaluate.learning_months(pd.Period("2026-11"))
@@ -36,6 +37,36 @@ def test_the_report_counts_what_was_picked_right():
     assert evaluate._picks(chance, happened, top=1).tolist() == [0, 1]
     both = np.ones((2, 2), dtype=bool)
     assert evaluate._at_random(happened, both, top=1).tolist() == [0, 0.5]
+
+
+def test_the_report_on_two_days():
+    days = pd.date_range("2026-01-05", "2026-01-06")
+    history = History(["bus-52", "bus-9"], days, np.zeros((2, 2, 24), dtype=bool))
+    happened = np.zeros((2, 2, 24), dtype=bool)
+    happened[0, 1, :12] = True
+    part = {
+        "happened": happened,
+        "forecast": np.stack([np.full((2, 24), 0.25), np.full((2, 24), 0.125)]),
+        "average": np.full((2, 2, 24), 0.1),
+    }
+    snowy = weather("2026-01-01", "2026-01-06", temperature=-20.0)
+    snowy.loc[snowy["time"] == "2026-01-06 02:00", "precipitation"] = 5.0
+    trips = pd.DataFrame({"route_id": history.routes, "kind": 0, "hour": 16, "trips": 4.0})
+    found = evaluate.report(history, {"bus": part}, snowy, trips)
+    bus = found["modes"]["bus"]
+    assert (found["from"], found["to"]) == ("2026-01-05", "2026-01-06")
+    assert [(c["said"], c["happened"], c["hours"]) for c in bus["calibration"]] == [
+        (0.125, 0.0, 48),
+        (0.25, 0.25, 48),
+    ]
+    assert bus["worst"] == {
+        "date": "2026-01-06",
+        "snow": 10.7,
+        "happened": 12.0,
+        "forecast": 9.0,
+        "average": 4.8,
+    }
+    assert bus["weather"]["snow"]["hours"] == 24
 
 
 def test_picking_at_random_leaves_out_the_night_buses():

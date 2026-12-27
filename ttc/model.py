@@ -22,6 +22,7 @@ from .service_day import DAY_START, HOURS, KINDS, day_kind, holiday_names
 DELAY = 5  # a delay counts from this many minutes
 FORECAST_DAYS = 7
 
+# Set by hand. Half or double of any of these changes the top ten in the replay by less than 0.05.
 MEMORY = 730  # days of history behind the normal rates
 HALF_LIFE_SHAPE = 365  # days: how a route's delays spread over the day changes slowly
 HALF_LIFE_LEVEL = 60  # days: how many it has changes faster
@@ -163,6 +164,9 @@ def conditions(weather: pd.DataFrame, days: pd.DatetimeIndex) -> np.ndarray:
 def evidence(history: History, weather: pd.DataFrame, month: pd.Period) -> dict:
     """One month to learn from: per mode and hour, the conditions, how many routes had a delay
     and how many the normal rates expected. The rates are those known two months earlier.
+
+    Two delays on one route in the same hour count once, so the effects come out a little small,
+    most of all for the busy lines.
     """
     days = history.days[history.days.to_period("M") == month]
     at = history.days.get_indexer(days)

@@ -40,6 +40,15 @@ def test_a_new_route_needs_90_days():
     assert enough[:3].tolist() == [False, True, True]
 
 
+def test_the_last_two_months_count_most():
+    history, _ = made_up()
+    before, _ = model.normal(history, END)
+    history.delayed[0, -60:] |= np.random.default_rng(2).random((60, 24)) < 0.3
+    after, _ = model.normal(history, END)
+    assert after[0].mean() > before[0].mean() + 0.1
+    assert after[1:] == pytest.approx(before[1:], abs=0.01)
+
+
 def test_a_route_without_a_delay_in_two_years_gets_no_forecast():
     history, _ = made_up()
     history.delayed[0, -model.MEMORY :] = False
