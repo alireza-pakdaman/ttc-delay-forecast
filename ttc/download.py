@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from .service_day import today
+from .service_day import TORONTO, today
 from .settings import DATA
 
 CITY = "https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/package_show"
@@ -83,7 +83,8 @@ def weather(start: date, end: date, days_ahead: int = 0) -> pd.DataFrame:
     """
     suffix = f"_previous_day{days_ahead}" if days_ahead else ""
     hourly = ",".join(column + suffix for column in WEATHER_COLUMNS)
-    place = {"latitude": 43.70, "longitude": -79.40, "timezone": "America/Toronto"}
+    # Asked for in UTC. In local time the service uses today's offset for summer and winter alike.
+    place = {"latitude": 43.70, "longitude": -79.40, "timezone": "UTC"}
 
     if days_ahead:
         answers = [
@@ -101,5 +102,17 @@ def weather(start: date, end: date, days_ahead: int = 0) -> pd.DataFrame:
     parts = [pd.DataFrame(answer.json()["hourly"]) for answer in answers]
     table = pd.concat(parts, ignore_index=True)
     table.columns = ["time", "temperature", "precipitation", "rain"]
-    table["time"] = pd.to_datetime(table["time"])
-    return table
+    return in_toronto(table)
+
+
+def in_toronto(table: pd.DataFrame) -> pd.DataFrame:
+    """From UTC to local time, with every hour once: in November one comes twice, in March one is
+    missing.
+    """
+    table = table.dropna(subset="temperature")
+    utc = pd.to_datetime(table["time"], utc=True)
+    local = utc.dt.tz_convert(TORONTO).dt.tz_localize(None).rename("time")
+    amounts = {"temperature": "mean", "precipitation": "sum", "rain": "sum"}
+    hourly = table.groupby(local).agg(amounts).asfreq("h")
+    hourly["temperature"] = hourly["temperature"].ffill()
+    return hourly.fillna(0).reset_index()
