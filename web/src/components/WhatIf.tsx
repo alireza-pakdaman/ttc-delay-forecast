@@ -2,6 +2,7 @@ import type { Factors, WhatIf as Imagined } from '../forecast';
 import { selectWhatIf } from '../selection';
 
 const EXAMPLE: Imagined = { snow: 20, temperature: -8 };
+const HOTTEST = 38;
 
 interface Props {
   whatIf?: Imagined;
@@ -18,6 +19,11 @@ export function WhatIf({ whatIf, factors, weather }: Props) {
         <p>
           {whatIf ? <b>{`If it is ${whatIf.temperature}° with ${whatIf.snow} cm of new snow:`}</b> : weather}{' '}
           {effect(factors)}
+          {!whatIf && (
+            <a className="credit" href="https://open-meteo.com/">
+              Weather by Open-Meteo.com
+            </a>
+          )}
         </p>
       ) : (
         <p>No weather forecast for this day, so this is what is usual.</p>
@@ -30,15 +36,15 @@ export function WhatIf({ whatIf, factors, weather }: Props) {
             low={0}
             high={25}
             value={whatIf.snow}
-            onChange={(snow) => selectWhatIf({ ...whatIf, snow })}
+            onChange={(snow) => selectWhatIf({ snow, temperature: Math.min(whatIf.temperature, snow ? 0 : HOTTEST) })}
           />
           <Slider
             label="Temperature"
             unit="°"
             low={-25}
-            high={38}
+            high={HOTTEST}
             value={whatIf.temperature}
-            onChange={(temperature) => selectWhatIf({ ...whatIf, temperature })}
+            onChange={(temperature) => selectWhatIf({ temperature, snow: temperature > 0 ? 0 : whatIf.snow })}
           />
           <button type="button" onClick={() => selectWhatIf(null)}>
             Back to the forecast
@@ -79,11 +85,11 @@ function Slider({ label, unit, low, high, value, onChange }: SliderProps) {
   );
 }
 
-/** "82% more delays than usual on buses, 35% more on streetcars, 42% more on lines." */
+/** "82% more delays than usual on buses, 35% more on streetcars, 42% more on the subway and light rail." */
 function effect({ bus, streetcar, line }: Factors): string {
   const change = (times: number) => Math.round((times - 1) * 100);
   const changes = [change(bus), change(streetcar), change(line)];
-  if (changes.every((value) => Math.abs(value) < 3)) return 'An ordinary day for delays.';
+  if (changes.every((value) => Math.abs(value) < 3)) return 'An ordinary hour for delays.';
   const words = changes.map((value) => (value < 0 ? `${-value}% fewer` : `${value}% more`));
-  return `${words[0]} delays than usual on buses, ${words[1]} on streetcars, ${words[2]} on lines.`;
+  return `${words[0]} delays than usual on buses, ${words[1]} on streetcars, ${words[2]} on the subway and light rail.`;
 }

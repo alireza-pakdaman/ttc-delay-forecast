@@ -249,6 +249,13 @@ footer {
   color: var(--accent);
 }
 
+.about,
+.caption,
+.credit {
+  color: var(--ink-3);
+  font-size: 0.875rem;
+}
+
 /* Day and hour ------------------------------------------------------------ */
 
 .time {
@@ -305,6 +312,10 @@ footer {
   position: relative;
 }
 
+.caption {
+  margin-bottom: 0.3rem;
+}
+
 .columns {
   display: flex;
   height: 3.75rem;
@@ -350,6 +361,7 @@ footer {
 
 .columns i.chosen {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 5px 0 -1px var(--accent);
 }
 
 .columns i.chosen::before {
@@ -400,6 +412,12 @@ footer {
 
 .weather p {
   flex: 1 1 22rem;
+}
+
+.weather .credit {
+  color: inherit;
+  margin-left: 0.6rem;
+  white-space: nowrap;
 }
 
 .weather button {
@@ -545,6 +563,7 @@ footer {
 .tip {
   position: absolute;
   z-index: 10;
+  width: max-content;
   translate: 0.9rem -50%;
   max-width: 16rem;
   padding: 0.35rem 0.65rem;
@@ -1107,27 +1126,27 @@ input[type='search'] {
   background: var(--accent);
 }
 
-.snow-days table {
+.weather-chart table {
   width: 100%;
   table-layout: fixed;
   font-size: 0.9rem;
 }
 
-.snow-days th,
-.snow-days td {
-  white-space: nowrap;
-  padding: 0;
-  height: 1.7rem;
-  font-variant-numeric: tabular-nums;
+.weather-chart th {
+  width: 9.5rem;
+  padding: 0.35rem 0.75rem 0.35rem 0;
+  line-height: 1.35;
 }
 
-.snow-days th {
-  width: 4.2rem;
-}
-
-.snow-days td:nth-child(2) {
-  width: 4rem;
+.weather-chart th span {
+  display: block;
   color: var(--ink-3);
+  font-size: 0.8rem;
+}
+
+.weather-chart .none {
+  margin-top: 2rem;
+  font-size: 0.875rem;
 }
 
 .dots {
@@ -1157,10 +1176,6 @@ input[type='search'] {
   position: absolute;
   top: 0.35rem;
   translate: -50%;
-}
-
-.axis span:first-child {
-  translate: 0;
 }
 
 .axis span:last-child {
@@ -1322,13 +1337,38 @@ input[type='search'] {
     width: 100%;
   }
 
+  .days b {
+    font-size: 0.85rem;
+  }
+
   .days span {
     font-size: 0.65rem;
+    white-space: normal;
   }
 
   .most th:nth-child(3),
   .most td:nth-child(3) {
     display: none;
+  }
+}
+
+@media print {
+  * {
+    print-color-adjust: exact;
+  }
+}
+
+/* With forced colours, a bar without its own colour cannot be seen. */
+@media (forced-colors: active) {
+  .bar i,
+  .columns i,
+  .scale i,
+  .dots i,
+  .week td,
+  .ranking li i,
+  .months .plot i,
+  .days button[aria-pressed='true'] {
+    forced-color-adjust: none;
   }
 }
 

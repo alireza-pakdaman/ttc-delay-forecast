@@ -1,14 +1,15 @@
 import { link, useAddress } from '../address';
 import type { Forecast, RouteRecord, Routes } from '../api';
 import { useApi } from '../api';
-import { type Bar, Bars, Months, WeekGrid } from '../components/charts';
+import { type Bar, Bars, delaysOf, Months, WeekGrid } from '../components/charts';
 import { HourBar } from '../components/HourBar';
 import { RouteMap } from '../components/NetworkMap';
-import { Badge } from '../components/RouteName';
+import { Badge, fullName } from '../components/RouteName';
 import { WhatIf } from '../components/WhatIf';
-import { factorsAt, heat, outlook, percent, show } from '../forecast';
+import { factorsAt, heat, missing, outlook, percent, show } from '../forecast';
 import { useSelection } from '../selection';
 import { hourSpan } from '../time';
+import { useTitle } from '../title';
 import { weatherAt, when } from './Now';
 
 const KIND = { line: 'Line', streetcar: 'Streetcar', bus: 'Bus' };
@@ -18,7 +19,14 @@ const PLACE_LIMIT = 22; // the city cuts names at this many characters
 export function RoutePage({ id }: { id: string }) {
   const network = useApi<Routes>('routes');
   const route = network.routes.find((r) => r.id === id);
-  if (!route) return <p className="none">There is no route with this number in the current schedule.</p>;
+  if (!route) {
+    return (
+      <header className="headline">
+        <h1>There is no route {id.split('-').at(-1)}</h1>
+        <p>It is not in the current schedule.</p>
+      </header>
+    );
+  }
   return <Found key={id} network={network} route={route} />;
 }
 
@@ -34,6 +42,7 @@ function Found({ network, route }: { network: Routes; route: Routes['routes'][nu
   const now = hours[hour]!;
   const delays = record.causes.reduce((sum, cause) => sum + cause.delays, 0);
   const rows = route.mode === 'line' ? 10 : 8;
+  useTitle(fullName(route));
 
   return (
     <>
@@ -50,11 +59,12 @@ function Found({ network, route }: { network: Routes; route: Routes['routes'][nu
             {!now.running ? (
               'Not running at this hour.'
             ) : now.chance === undefined ? (
-              'This route is too new for a forecast.'
+              'There are too few delay reports on this route for a forecast.'
             ) : (
               <>
-                A <b>{percent(now.chance)}</b> chance of a delay of five minutes or more {hourSpan(hour)}. Usually it is{' '}
-                {percent(now.usual!)}.{now.per100 !== undefined && ` For every 100 trips, expect ${show(now.per100, 'trips')} delays.`}
+                The chance of a delay of five minutes or more somewhere on the route is <b>{percent(now.chance)}</b>{' '}
+                {hourSpan(hour)}.{Math.abs(now.chance - now.usual!) >= 0.01 && ` Usually it is ${percent(now.usual!)}.`}
+                {now.per100 !== undefined && ` That makes ${show(now.per100, 'trips')} delays for every 100 trips.`}
               </>
             )}
           </p>
@@ -64,13 +74,14 @@ function Found({ network, route }: { network: Routes; route: Routes['routes'][nu
       <HourBar
         forecast={forecast}
         selection={selection}
+        caption="Chance of a delay, hour by hour. The line on each column is what is usual."
         values={hours.map((item) => (item.running ? (item.chance ?? 0) : 0))}
         colours={hours.map((item) => heat(item.chance, 'chance'))}
-        usual={hours.map((item) => (item.running ? (item.usual ?? 0) : 0))}
+        usual={hours.map((item) => (item.running ? item.usual : undefined))}
         describe={(at) => {
           const item = hours[at]!;
           return !item.running || item.chance === undefined
-            ? 'not running'
+            ? missing(item)
             : `${percent(item.chance)}, usually ${percent(item.usual!)}`;
         }}
       />
@@ -81,7 +92,10 @@ function Found({ network, route }: { network: Routes; route: Routes['routes'][nu
         <div className="cards">
           <section>
             <h2>Why</h2>
-            <p>{delays.toLocaleString('en-CA')} delays in twelve months, and how long they typically were.</p>
+            <p>
+              {delaysOf(delays)} in twelve months, and{' '}
+              {route.mode === 'line' ? 'how long they typically were.' : `how late the next ${route.mode} typically was.`}
+            </p>
             <Bars
               caption="Delays by reason"
               bars={record.causes

@@ -1,7 +1,7 @@
 import { type CSSProperties, useState } from 'react';
 import { link, setParams, useAddress } from '../address';
 import type { Mode } from '../api';
-import { heat, type Measure, type Outlook, percent, rank, show, STEPS, valueOf } from '../forecast';
+import { heat, type Measure, missing, type Outlook, percent, rank, show, STEPS, valueOf } from '../forecast';
 import { Badge, fullName } from './RouteName';
 
 const GROUPS: { mode: Mode; title: string; first: number }[] = [
@@ -36,20 +36,40 @@ export function Ranking({ outlook, measure }: { outlook: Outlook[]; measure: Mea
       </div>
       {GROUPS.map(({ mode, title, first }) => {
         const items = matches.filter((item) => item.route.mode === mode);
-        return <Group key={mode} title={title} first={wanted ? 20 : first} items={items} measure={measure} />;
+        return (
+          <Group
+            key={mode}
+            mode={mode}
+            title={title}
+            first={first}
+            searching={wanted !== ''}
+            items={items}
+            measure={measure}
+          />
+        );
       })}
       {matches.length === 0 && <p className="none">No route with that number or name.</p>}
     </div>
   );
 }
 
-function Group({ title, first, items, measure }: { title: string; first: number; items: Outlook[]; measure: Measure }) {
+interface GroupProps {
+  mode: Mode;
+  title: string;
+  /** How many routes to show at first. */
+  first: number;
+  searching: boolean;
+  items: Outlook[];
+  measure: Measure;
+}
+
+function Group({ mode, title, first, searching, items, measure }: GroupProps) {
   const { params } = useAddress();
-  const [open, setOpen] = useState(false);
+  const open = params.get('all') === mode;
   if (items.length === 0) return null;
   const ranked = rank(items, measure);
-  const shown = open ? ranked : ranked.slice(0, first);
-  const idle = items.length - ranked.length;
+  const shown = open || searching ? ranked : ranked.slice(0, first);
+  const rest = items.filter((item) => valueOf(item, measure) === undefined);
   const longest = STEPS[measure].at(-1)! * 1.25;
   return (
     <section>
@@ -78,15 +98,21 @@ function Group({ title, first, items, measure }: { title: string; first: number;
           );
         })}
       </ol>
-      {ranked.length === 0 && <p className="none">Nothing is running at this hour.</p>}
-      {ranked.length > first && (
-        <button type="button" className="more" onClick={() => setOpen(!open)}>
+      {!searching && ranked.length === 0 && <p className="none">Nothing is running at this hour.</p>}
+      {!searching && ranked.length > first && (
+        <button type="button" className="more" onClick={() => setParams({ all: open ? null : mode })}>
           {open ? 'Show fewer' : `Show all ${ranked.length}`}
         </button>
       )}
-      {(open || ranked.length <= first) && idle > 0 && ranked.length > 0 && (
-        <p className="none">{idle} more not running at this hour.</p>
+      {!searching && open && rest.length > 0 && (
+        <p className="none">{rest.length} more are not running or have too few reports.</p>
       )}
+      {searching &&
+        rest.map((item) => (
+          <p key={item.route.id} className="none">
+            <a href={link(`route/${item.route.id}`, params)}>{fullName(item.route)}</a>: {missing(item)}
+          </p>
+        ))}
     </section>
   );
 }

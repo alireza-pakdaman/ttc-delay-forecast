@@ -1,4 +1,4 @@
-import { type CSSProperties, type PointerEvent, useEffect, useState } from 'react';
+import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from 'react';
 import type { Forecast, Hours } from '../api';
 import { type Selection, selectTime } from '../selection';
 import { dateName, dayName, hourName, hourTick } from '../time';
@@ -6,21 +6,23 @@ import { dateName, dayName, hourName, hourTick } from '../time';
 interface Props {
   forecast: Forecast;
   selection: Selection;
+  caption: string;
   /** One value an hour: the height of the columns. */
   values: Hours;
   /** Colours of the columns, if they have a meaning of their own. */
   colours?: string[];
   /** What is usual, as a line across each column. */
-  usual?: Hours;
+  usual?: (number | undefined)[];
   describe: (hour: number) => string;
 }
 
 const TICKS = [4, 10, 16, 22]; // 6 AM, noon, 6 PM and midnight
 
-export function HourBar({ forecast, selection, values, colours, usual = [], describe }: Props) {
+export function HourBar({ forecast, selection, caption, values, colours, usual = [], describe }: Props) {
   const { now, days, day, hour } = selection;
   const [playing, setPlaying] = useState(false);
-  const highest = Math.max(...values, ...usual, 1e-9);
+  const before = useRef(hour);
+  const highest = Math.max(...values, ...usual.map((value) => value ?? 0), 1e-9);
 
   useEffect(() => {
     if (!playing) return;
@@ -38,12 +40,16 @@ export function HourBar({ forecast, selection, values, colours, usual = [], desc
   }
 
   function pick(event: PointerEvent<HTMLDivElement>) {
-    if (event.type === 'pointermove' && !event.buttons) return;
+    if (event.type === 'pointerdown') before.current = hour;
+    else if (!event.buttons) return;
     const box = event.currentTarget.getBoundingClientRect();
     const at = Math.floor(((event.clientX - box.left) / box.width) * 24);
     setPlaying(false);
     selectTime({ date: day.date, hour: Math.min(23, Math.max(0, at)) });
   }
+
+  // The finger was only scrolling the page.
+  const undo = () => selectTime({ date: day.date, hour: before.current });
 
   return (
     <section className="time" aria-label="Day and hour">
@@ -66,7 +72,8 @@ export function HourBar({ forecast, selection, values, colours, usual = [], desc
         </svg>
       </button>
       <div className="hours">
-        <div className="columns" onPointerDown={pick} onPointerMove={pick}>
+        <p className="caption">{caption}</p>
+        <div className="columns" onPointerDown={pick} onPointerMove={pick} onPointerCancel={undo}>
           {values.map((value, i) => (
             <i
               key={i}
@@ -88,7 +95,7 @@ export function HourBar({ forecast, selection, values, colours, usual = [], desc
           max={23}
           value={hour}
           aria-label="Hour"
-          aria-valuetext={`${hourName(hour)} ${dayName(day.date, now.date)}, ${describe(hour)}`}
+          aria-valuetext={`${hourName(hour)} ${dayName(day.date, now.date, hour)}, ${describe(hour)}`}
           onChange={(event) => selectTime({ date: day.date, hour: Number(event.target.value) })}
         />
         <div className="ticks" aria-hidden="true">
@@ -103,10 +110,10 @@ export function HourBar({ forecast, selection, values, colours, usual = [], desc
   );
 }
 
-/** "4°" or "-6°, 12 cm": the warmest hour, and the snow if it is worth a word. */
+/** "4°" or "-6°, 12 cm": the warmest hour, and the snow of the day if it is worth a word. */
 function weatherOf(forecast: Forecast, date: string): string {
   const index = forecast.days.findIndex((day) => day.date === date);
   const warmest = Math.round(Math.max(...(forecast.temperature[index] ?? [0])));
-  const snow = Math.round(Math.max(...(forecast.conditions.snow[index] ?? [0])));
-  return `${warmest}°${snow > 0 ? `, ${snow} cm` : ''}`;
+  const snow = Math.round(forecast.conditions.snow[index]?.at(-1) ?? 0); // the last hour looks back on all 24
+  return `${warmest}°${snow > 0 ? `, ${snow}\u00a0cm` : ''}`;
 }

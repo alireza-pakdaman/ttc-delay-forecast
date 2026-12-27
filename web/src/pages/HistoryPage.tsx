@@ -4,6 +4,7 @@ import type { History, Mode, Routes } from '../api';
 import { useApi } from '../api';
 import { Bars, Months, WeekGrid } from '../components/charts';
 import { Badge } from '../components/RouteName';
+import { useTitle } from '../title';
 
 const MODES: Record<Mode, string> = {
   bus: 'Buses',
@@ -18,6 +19,7 @@ export function HistoryPage() {
   const network = useApi<Routes>('routes');
   const { params } = useAddress();
   const [open, setOpen] = useState(false);
+  useTitle('History');
   const routes = new Map(network.routes.map((route) => [route.id, route]));
   const ranked = history.routes.flatMap((row) => {
     const route = routes.get(row.id);
@@ -39,8 +41,9 @@ export function HistoryPage() {
           <Months key={mode} title={MODES[mode]} months={history.months[mode]} />
         ))}
         <p className="none">
-          The rise on the right at the end of 2025 is mostly the two new light rail lines, 5 and 6. Two gaps are in the
-          city's own files: no bus reports for July and August 2021, and few for streetcars before March 2014.
+          Subway and light rail rise from December 2025, mostly because of two new light rail lines: 6 opened in December
+          2025 and 5 in February 2026. Two gaps are in the city's own files: no bus reports for July and August 2021, and
+          few for streetcars before March 2014.
         </p>
       </section>
       <div className="cards">
@@ -69,7 +72,7 @@ export function HistoryPage() {
             <tr>
               <th scope="col">Route</th>
               <th scope="col">Delays</th>
-              <th scope="col">Typical length</th>
+              <th scope="col">Typical delay</th>
               <th scope="col">Most common reason</th>
             </tr>
           </thead>

@@ -2,12 +2,13 @@ import type { CSSProperties } from 'react';
 import type { Accuracy, Condition, Forecast, Mode } from '../api';
 import { useApi } from '../api';
 import { percent } from '../forecast';
-import { addDays, dateName } from '../time';
+import { dateName } from '../time';
+import { useTitle } from '../title';
 
 const MODES: { mode: Mode; name: string }[] = [
   { mode: 'bus', name: 'Buses' },
   { mode: 'streetcar', name: 'Streetcars' },
-  { mode: 'line', name: 'Lines' },
+  { mode: 'line', name: 'Subway and light rail' },
 ];
 
 const WEATHER: { condition: Condition; amount: number; name: string }[] = [
@@ -25,6 +26,7 @@ export function AccuracyPage() {
   const { bus, streetcar, line } = accuracy.modes;
   const months = [accuracy.from, accuracy.to].map((day) => dateName(day, { month: 'long', year: 'numeric' }));
   const highest = bus.calibration.filter(({ hours }) => hours >= 1000).at(-1)!;
+  useTitle('How good is it?');
 
   return (
     <article className="prose">
@@ -32,36 +34,50 @@ export function AccuracyPage() {
         <h1>How good is it?</h1>
         <p>
           The test: forecast every hour from {months[0]} to {months[1]} again, with only what was known at the time. That
-          is delay files that end two months earlier, and the weather as it was forecast the day before. Then compare it
-          with what happened, and with a plain average of the year before.
+          means delay files that end two months earlier, and the weather as it was forecast the day before. Then compare
+          it with what happened, and with a plain average: how often the same route had a delay at the same hour on the
+          same kind of day, over the year before.
         </p>
       </header>
 
       <section>
-        <h2>It knows which routes are in for a bad afternoon</h2>
+        <h2>Does it pick the right routes?</h2>
         <p>
           For each day, take the routes with the highest chance for the rush from 3 to 7 PM. How many of them had a delay
           of five minutes or more?
         </p>
-        <Picks title={`The top ${bus.top} buses`} result={bus} />
-        <Picks title={`The top ${streetcar.top} streetcars`} result={streetcar} />
-        <Picks title="The top line, share of days" result={line} />
+        <Picks title={`The top ${bus.top} bus routes`} result={bus} />
+        <Picks title={`The top ${streetcar.top} streetcar routes`} result={streetcar} />
         <p>
-          The plain average does almost as well here. Which routes are bad changes little from day to day, and both know
-          that.
+          For buses that is {(bus.picks.forecast / bus.picks.random).toFixed(1)} times as often as chance. The plain average
+          does almost as well: which routes are bad changes little from day to day, and both know that. There are only five
+          subway and light rail lines, and both always put Line 1 first. It had a delay on {percent(line.picks.forecast)} of
+          the afternoons.
         </p>
       </section>
 
       <section>
-        <h2>It helps most when it snows</h2>
-        <SnowDays accuracy={accuracy} />
+        <h2>Does it see bad weather coming?</h2>
+        <p>
+          Better than a plain average, which knows no weather. The chart shows how many more bus delays there were than
+          that average expected, and how many more the forecast said. It expects too little from snow and rain, and too much
+          from heat.
+        </p>
+        <WeatherChart weather={bus.weather} />
+        <p>
+          The worst day for buses was {dateName(bus.worst.date, { dateStyle: 'long' })}
+          {bus.worst.snow >= 1 && `, with about ${Math.round(bus.worst.snow)} cm of snow`}. Added up over all routes,{' '}
+          {Math.round(bus.worst.happened)} hours had a delay. The forecast said {Math.round(bus.worst.forecast)}, the plain
+          average {Math.round(bus.worst.average)}.
+        </p>
       </section>
 
       <section>
         <h2>When it says 10%, does it happen 10% of the time?</h2>
         <p>
           Yes, close to it. Above that it is too sure of itself for buses: the hours it gave {percent(highest.said)} had a
-          delay in {percent(highest.happened)} of cases.
+          delay in {percent(highest.happened)} of cases. Each dot is a group of hours that got about the same chance. On the
+          dashed line, delays came as often as the forecast said.
         </p>
         <Calibration accuracy={accuracy} />
       </section>
@@ -102,7 +118,7 @@ export function AccuracyPage() {
           </table>
         </div>
         <p>
-          The chance on the map is the normal one, moved by the day. The code is{' '}
+          The chance on the map is the normal one, raised or lowered by the weather and by holidays. The code is{' '}
           <a href="https://github.com/alireza-pakdaman/ttc-delay-forecast">on GitHub</a>.
         </p>
       </section>
@@ -113,6 +129,10 @@ export function AccuracyPage() {
           <li>It does not know what is happening right now. An accident or a signal failure is not in it.</li>
           <li>It is about a whole route for a whole hour, not about your stop or your trip.</li>
           <li>It only knows the delays the TTC logged, and gets them weeks later, when the city publishes the month.</li>
+          <li>
+            The test is about the next day. Snow is hard to see coming: a week ahead, the forecast is about as good as the
+            plain average.
+          </li>
           <li>On an ordinary day, a plain average is about as good.</li>
         </ul>
       </section>
@@ -136,7 +156,7 @@ function Picks({ title, result: { top, picks } }: { title: string; result: Accur
             <td className="bar" aria-hidden="true">
               <i style={{ width: `${(value / top) * 100}%` }} />
             </td>
-            <td>{top === 1 ? percent(value) : `${value.toFixed(1)} of ${top}`}</td>
+            <td>{`${value.toFixed(1)} of ${top}`}</td>
           </tr>
         ))}
       </tbody>
@@ -150,66 +170,70 @@ const SERIES = [
   { key: 'average', name: 'Plain average' },
 ] as const;
 
-const TICKS = [0, 100, 200, 300, 400];
-const at = (value: number) => ({ left: `${(value / TICKS.at(-1)!) * 100}%` });
-const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+const HOURS = {
+  snow: 'Snow, 5 cm or more',
+  cold: 'Cold, -15° or below',
+  heat: 'Heat, 33° or above',
+  rain: 'Rain, 5 mm or more',
+  other: 'All other hours',
+};
+const STEP = 25;
 
-function SnowDays({ accuracy }: { accuracy: Accuracy }) {
-  const { daily } = accuracy.modes.bus;
-  const days = accuracy.snow.flatMap((snow, i) => (snow >= accuracy.snow_day ? [i] : []));
-  const miss = (name: 'forecast' | 'average') =>
-    Math.round(mean(days.map((i) => Math.abs(daily[name][i]! - daily.happened[i]!))));
+/** For each kind of weather, how far the delays and the forecast were from the plain average, in %. */
+function WeatherChart({ weather }: { weather: Accuracy['modes'][Mode]['weather'] }) {
+  const rows = (Object.keys(HOURS) as (keyof typeof HOURS)[]).map((key) => {
+    const { hours, average, ...found } = weather[key];
+    const change = (value: number) => Math.round((value / average - 1) * 100);
+    return { key, hours, happened: change(found.happened), forecast: change(found.forecast), average: 0 };
+  });
+  const all = rows.flatMap(({ happened, forecast }) => [happened, forecast]);
+  const low = Math.min(-10, ...all);
+  const high = Math.ceil(Math.max(...all) / STEP) * STEP;
+  const at = (value: number) => ({ left: `${((value - low) / (high - low)) * 100}%` });
+  const signed = (value: number) => `${value > 0 ? '+' : ''}${value}%`;
   return (
-    <>
-      <p>
-        There were {days.length} days with {accuracy.snow_day} cm of snow or more. This counts the hours with a delay,
-        added up over all bus routes. The forecast was off by {miss('forecast')} on average, the plain average by{' '}
-        {miss('average')}.
-      </p>
-      <div className="snow-days">
-        <ul className="legend">
-          {SERIES.map(({ key, name }) => (
-            <li key={key} className={key}>
-              {name}
-            </li>
-          ))}
-        </ul>
-        <table>
-          <caption className="hidden">Hours with a delay on snow days, all bus routes</caption>
-          <tbody>
-            {days.map((i) => {
-              const values = SERIES.map(({ key, name }) => ({ key, name, value: Math.round(daily[key][i]!) }));
-              const text = values.map(({ name, value }) => `${name.toLowerCase()} ${value}`).join(', ');
-              const date = dateName(addDays(accuracy.from, i), { month: 'short', day: 'numeric' });
-              return (
-                <tr key={i}>
-                  <th scope="row">{date}</th>
-                  <td>{Math.round(accuracy.snow[i]!)} cm</td>
-                  <td className="dots" data-tip={`${date}: ${text}`}>
-                    <span className="hidden">{text}</span>
-                    {values.map(({ key, value }) => (
-                      <i key={key} className={key} style={at(value)} />
-                    ))}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-          <tfoot aria-hidden="true">
-            <tr>
-              <td colSpan={2} />
-              <td className="axis">
-                {TICKS.map((tick) => (
-                  <span key={tick} style={at(tick)}>
-                    {tick}
-                  </span>
-                ))}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-    </>
+    <div className="weather-chart">
+      <ul className="legend">
+        {SERIES.map(({ key, name }) => (
+          <li key={key} className={key}>
+            {name}
+          </li>
+        ))}
+      </ul>
+      <table aria-label="Bus delays in bad weather, compared with the plain average">
+        <tbody>
+          {rows.map((row) => {
+            const text = `Happened ${signed(row.happened)}, forecast ${signed(row.forecast)}`;
+            return (
+              <tr key={row.key}>
+                <th scope="row">
+                  {HOURS[row.key]} <span>{row.hours.toLocaleString('en-CA')} hours</span>
+                </th>
+                <td className="dots" data-tip={text}>
+                  <span className="hidden">{text}</span>
+                  {SERIES.map(({ key }) => (
+                    <i key={key} className={key} style={at(row[key])} />
+                  ))}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot aria-hidden="true">
+          <tr>
+            <td />
+            <td className="axis">
+              {Array.from({ length: high / STEP + 1 }, (_, i) => i * STEP).map((tick) => (
+                <span key={tick} style={at(tick)}>
+                  {signed(tick)}
+                </span>
+              ))}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+      <p className="none">Snow counts over the last 24 hours, rain over the last three.</p>
+    </div>
   );
 }
 

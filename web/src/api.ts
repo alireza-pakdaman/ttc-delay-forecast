@@ -26,7 +26,7 @@ export interface Day {
 }
 
 export interface RouteForecast {
-  usual: Hours[] | null; // the normal chance, one list a kind of day. Missing for a new route.
+  usual: Hours[] | null; // the normal chance, one list a kind of day. Missing with too few reports.
   trips: Hours[];
   cause: string | null; // the most common one in the last twelve months
 }
@@ -62,23 +62,25 @@ export interface History {
   routes: { id: string; delays: number; typical: number; cause: string | null }[];
 }
 
-type Compared = 'happened' | 'forecast' | 'average';
+/** Hours with a delay, added up over all routes. */
+interface Compared {
+  happened: number;
+  forecast: number;
+  average: number;
+}
 
+/** The last twelve months, forecast again with what was known at the time. */
 export interface Accuracy {
   from: string;
   to: string;
-  snow: number[]; // cm, one value a day
-  snow_day: number;
   modes: Record<
     Mode,
     {
-      routes: number;
       top: number;
       picks: { forecast: number; average: number; random: number };
-      picks_gain: [number, number];
-      log_loss: { forecast: number; average: number };
       calibration: { said: number; happened: number; hours: number }[];
-      daily: Record<Compared, number[]>;
+      weather: Record<'snow' | 'cold' | 'heat' | 'rain' | 'other', Compared & { hours: number }>;
+      worst: Compared & { date: string; snow: number }; // the day with the most
     }
   >;
 }
