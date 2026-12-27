@@ -70,7 +70,7 @@ class History:
 def known_by(month: pd.Period) -> pd.Timestamp:
     """The last day in the files when a forecast for this month is made.
 
-    The city publishes a month around the 20th of the next, so on the first days of March the
+    The city publishes a month some weeks after it ends, so on the first days of March the
     newest rows are from January.
     """
     return (month - 2).to_timestamp(how="end").normalize()
@@ -121,7 +121,7 @@ def normal(history: History, until: pd.Timestamp) -> tuple[np.ndarray, np.ndarra
         chance[rows] = _pull(hits[rows], days[rows], level * pattern, PULL_SHAPE)
 
     chance *= (lately / np.maximum(long_run, 1e-9))[:, None, None]
-    return chance.clip(0, 0.95), end - first >= ENOUGH
+    return chance.clip(0, 0.95), (end - first >= ENOUGH) & (long_run > 0)
 
 
 def rate(chance: np.ndarray) -> np.ndarray:

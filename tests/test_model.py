@@ -4,33 +4,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from made_up import END, made_up, weather
 
-from ttc import evaluate, model
-from ttc.model import CONDITIONS, History
+from ttc import model
+from ttc.model import CONDITIONS
 from ttc.service_day import SUNDAY, WEEKDAY
 
-END = pd.Timestamp("2026-11-30")
 SNOW = list(CONDITIONS).index("snow")
-
-
-def weather(start, end, temperature=5.0, precipitation=0.0):
-    time = pd.date_range(
-        start, pd.Timestamp(end) + pd.Timedelta(days=2), freq="h", inclusive="left"
-    )
-    return pd.DataFrame(
-        {"time": time, "temperature": temperature, "precipitation": precipitation, "rain": 0.0}
-    )
-
-
-def made_up(days=1500, routes=30, factor=None, seed=1):
-    """Routes with a known chance of a delay: higher for higher numbers and in the rush hour."""
-    dates = pd.date_range(end=END, periods=days)
-    chance = np.outer(np.linspace(0.02, 0.2, routes), np.where(np.isin(range(24), [14, 15]), 2, 1))
-    rate = np.repeat(-np.log1p(-chance)[:, None], days, axis=1)
-    if factor is not None:
-        rate = rate * factor
-    delayed = np.random.default_rng(seed).random(rate.shape) < 1 - np.exp(-rate)
-    return History([f"bus-{i:02}" for i in range(routes)], dates, delayed), chance
 
 
 def test_normal_finds_the_real_chance():
@@ -58,6 +38,13 @@ def test_a_new_route_needs_90_days():
     history.delayed[:2, [-89, -90], 0] = [[True, False], [True, True]]
     _, enough = model.normal(history, END)
     assert enough[:3].tolist() == [False, True, True]
+
+
+def test_a_route_without_a_delay_in_two_years_gets_no_forecast():
+    history, _ = made_up()
+    history.delayed[0, -model.MEMORY :] = False
+    _, enough = model.normal(history, END)
+    assert enough[:2].tolist() == [False, True]
 
 
 def test_a_day_without_any_report_is_a_hole():
@@ -115,32 +102,3 @@ def test_the_example_shared_with_the_page():
     usual = np.full((1, 3, 1), example["usual"])
     chance = model.forecast(usual, effects, amounts[None, None], np.array([WEEKDAY]))
     assert chance.item() == pytest.approx(example["chance"], abs=1e-4)
-
-
-def test_the_replay_cannot_see_the_future(monkeypatch):
-    monkeypatch.setattr(evaluate, "MONTHS", 2)
-    monkeypatch.setattr(evaluate, "FACTOR_MONTHS", 3)
-    history, _ = made_up()
-    table = weather(history.days[0], END)
-
-    def replayed():
-        months = evaluate.learning_months(pd.Period("2026-11"))
-        evidence = {month: model.evidence(history, table, month) for month in months}
-        return evaluate.replay(history, evidence, table)["bus"]
-
-    before = replayed()
-    assert before["forecast"].shape == (30, 61, 24)
-    history.delayed[:, -61:] = ~history.delayed[:, -61:]  # October and November turn out otherwise
-    after = replayed()
-    assert np.array_equal(before["forecast"], after["forecast"])
-    assert np.array_equal(before["average"], after["average"])
-    assert not np.array_equal(before["happened"], after["happened"])
-
-
-def test_the_report_counts_what_was_picked_right():
-    # Two routes, two days. The first is always ranked higher, and delayed on one of the days.
-    chance = np.stack([np.full((2, 24), 0.3), np.full((2, 24), 0.1)])
-    happened = np.zeros((2, 2, 24), dtype=bool)
-    happened[0, 1, evaluate.RUSH.start] = True
-    assert evaluate._picks(chance, happened, top=1).tolist() == [0, 1]
-    assert evaluate._at_random(chance, happened, top=1).tolist() == [0, 0.5]
