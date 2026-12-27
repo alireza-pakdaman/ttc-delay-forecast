@@ -45,7 +45,8 @@ def tables():
     )
     start = pd.Timestamp(today()) - timedelta(days=40)
     time = pd.date_range(start, periods=48 * 24, freq="h")
-    weather = pd.DataFrame({"time": time, "temperature": -12.0, "precipitation": 0.1, "rain": 0.0})
+    air = -12.0 - time.hour / 10  # another one each hour
+    weather = pd.DataFrame({"time": time, "temperature": air, "precipitation": 0.1, "rain": 0.0})
     state = {
         "updated": datetime.now(UTC),
         "data_until": DATA_UNTIL.date(),
@@ -92,14 +93,22 @@ def test_forecast_has_the_parts_for_seven_days(client):
     assert [day["date"] for day in found["days"]] == [
         str(today() + timedelta(days=i)) for i in range(7)
     ]
-    assert np.array(found["temperature"]).shape == (7, 24)
-    assert found["conditions"]["cold"][0] == [2.0] * 24
+    clock = [hour % 24 for hour in HOURS]  # 2 AM first
+    assert found["temperature"] == [[round(-12 - hour / 10, 1) for hour in clock]] * 7
+    assert found["conditions"]["cold"][0] == [round(2 + hour / 10, 1) for hour in clock]
     assert np.array(found["routes"]["bus-52"]["usual"]).shape == (3, 24)
     assert found["routes"]["bus-52"]["usual"][0][0] == 0.1
     assert found["routes"]["bus-52"]["cause"] == "Cleaning"
     assert found["routes"]["bus-9"]["usual"] is None
     assert found["routes"]["bus-9"]["cause"] is None
     assert found["routes"]["bus-9"]["trips"][2] == [4.0] * 24
+
+
+def test_after_weeks_without_an_update_there_is_still_an_answer(client, monkeypatch):
+    monkeypatch.setattr("ttc.api.today", lambda: today() + timedelta(days=60))
+    found = get(client, "/api/forecast.json")
+    assert [day["date"] for day in found["days"]] == [str(today() + timedelta(days=6))]
+    assert found["routes"]["bus-52"]["usual"][0][0] == 0.1
 
 
 def test_routes_come_with_paths_and_stations_in_order(client):

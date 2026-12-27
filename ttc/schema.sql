@@ -24,7 +24,7 @@ CREATE TABLE usual (
     kind      smallint,
     hour      smallint,        -- 2 to 25: a service day runs from 2 AM to 2 AM
     trips     real NOT NULL,   -- scheduled trips that start in this hour
-    chance    real,            -- of a delay of 5 minutes or more. Empty for a very new route.
+    chance    real,            -- of a delay of 5 minutes or more. Empty with too few reports.
     PRIMARY KEY (route_id, kind, hour)
 );
 

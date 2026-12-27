@@ -36,7 +36,9 @@ YEAR = """
 def routes():
     """Every route and its line on the map, and the stations of the rapid transit lines."""
     with connect() as conn:
-        found = query(conn, "SELECT id, mode, number, name, paths FROM routes ORDER BY number::int")
+        found = query(
+            conn, "SELECT id, mode, number, name, paths FROM routes ORDER BY length(number), number"
+        )
         stations = query(
             conn,
             """
@@ -53,7 +55,8 @@ def forecast():
 
     The chance of a delay is 1 - (1 - usual) ^ factor, where factor is exp(sum of effect x
     amount) over the conditions. The page puts them together, so that it can also answer
-    "what if it snows?" without asking the server.
+    "what if it snows?" without asking the server. After a week without an update only the last
+    day is left. The page then shows what is usual, and says so.
     """
     with connect() as conn:
         (state,) = query(conn, "SELECT updated, data_until, effects FROM state")
@@ -61,9 +64,8 @@ def forecast():
             conn,
             """
             SELECT time, temperature, precipitation, rain FROM weather
-            WHERE time >= %(start)s ORDER BY time
+            WHERE time > (SELECT max(time) FROM weather) - interval '45 days' ORDER BY time
             """,
-            start=today() - timedelta(days=30),
         )
         found = query(
             conn,
@@ -86,9 +88,7 @@ def forecast():
     weather = pd.DataFrame(weather, columns=["time", "temperature", "precipitation", "rain"])
     # Only days with weather for all 24 hours: the last one ends at 2 AM on the next date.
     last = (weather["time"].max() - timedelta(hours=HOURS[-1])).normalize()
-    days = pd.date_range(today(), last)[:FORECAST_DAYS]
-    if days.empty:
-        abort(503, "The weather forecast has run out. Run: python -m ttc update")
+    days = pd.date_range(min(pd.Timestamp(today()), last), last)[:FORECAST_DAYS]
 
     seen = model.conditions(weather, days).round(1)
     hours = days.repeat(len(HOURS)) + pd.to_timedelta(list(HOURS) * len(days), unit="h")
