@@ -12,13 +12,13 @@ Which subway lines, streetcars and buses in Toronto are most likely to be delaye
 - "What if it snows?", with sliders for snow and temperature.
 - A page for every route: the day ahead, and when, why and where it was delayed in the last twelve months.
 - The chance of a delay, or the delays for every 100 trips. A busy line has more delays simply because it runs more trains.
-- 1.3 million delay reports since 2014, month by month, and how good the forecast is.
+- The delays of five minutes or more since 2014, month by month, and how good the forecast is.
 
 ![The forecast page: the route most likely to be delayed in one sentence, the days and hours to choose from, the map and the ranked list](docs/app.webp)
 
 ## How good is it?
 
-I forecast every hour from December 2025 to November 2026 again, with only what was known at the time: delay files that end two months earlier, and the weather as it was forecast the day before. The comparison is a plain average: how often the same route had a delay at the same hour on the same kind of day, over the year before.
+I replayed December 2025 to November 2026 and forecast every hour with only what was known at the time: delay files that end two months earlier, and the weather as it was forecast the day before. The comparison is a plain average: how often the same route had a delay at the same hour on the same kind of day, over the year before.
 
 | In the rush from 3 to 7 PM | Forecast | Plain average | At random |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ It finds the bad bus routes 2.4 times as often as chance, but so does a plain av
 | 5 mm of rain or more | 106 | +23% | +8% |
 | All other hours | 8,350 | -7% | +1% |
 
-This is one day ahead. Three days ahead, the forecast still sees about half of the extra delays in snow, and a week ahead almost none.
+Snow counts over the last 24 hours, and rain over the last three. The forecast here is one day ahead. Three days ahead, it still sees about half of the extra delays in snow, and a week ahead almost none.
 
 It does not know what is happening right now, and it says nothing about a single stop or trip.
 
@@ -48,8 +48,8 @@ weather forecast ─────┘                                        │
                                                  python -m ttc export ─ GitHub Pages
 ```
 
-1. **Clean.** 35 Excel and CSV files become one table. Their columns, delay codes and even their dates changed over the years. The older files put a delay at 00:30 on the new date, the newer ones on the day before, because the TTC's day runs from 2 AM to 2 AM. In the bus file of 2021, July and August turned out to be a copy of the streetcar sheets.
-2. **Learn what is normal.** For every route, kind of day and hour: how often was there a delay of five minutes or more? Recent days count more, and a route with few reports leans on the pattern of all routes like it.
+1. **Clean.** 35 Excel and CSV files become one table. Their columns, delay codes and even their dates changed over the years. The older bus and streetcar files put a delay at 00:30 on the new date, the newer ones on the day before, because the TTC's day runs from 2 AM to 2 AM. In the bus file of 2021, July and August turned out to be a copy of the streetcar sheets.
+2. **Learn what is normal.** For every route, kind of day and hour: on how many days of the last two years was there a delay of five minutes or more? Recent days count more, and every route is mixed with the pattern of all routes of its kind, a new route most of all.
 3. **Learn what the day changes.** A Poisson regression on three years of hourly weather finds how much snow, cold, heat, rain and holidays change the number of delays. 10 cm of new snow means about 35% more on buses.
 4. **Serve it.** The API sends both parts and the page puts them together: `chance = 1 - (1 - normal) ^ factor`. That is why the snow sliders need no server.
 

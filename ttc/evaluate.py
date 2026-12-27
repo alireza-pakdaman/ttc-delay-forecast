@@ -34,7 +34,7 @@ def simple_average(history: History, until: pd.Timestamp) -> np.ndarray:
 
 
 def replay(history: History, evidence: dict, weather: pd.DataFrame) -> dict:
-    """Forecast every hour of the last twelve months again, with what was known at the time.
+    """Replay the last twelve months: forecast every hour with what was known at the time.
 
     evidence: what model.evidence found, per month. weather: as forecast the day before.
     Returns, per mode and as routes x days x 24, what happened, the forecast and the average,

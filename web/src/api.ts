@@ -69,7 +69,7 @@ interface Compared {
   average: number;
 }
 
-/** The last twelve months, forecast again with what was known at the time. */
+/** A replay of the last twelve months, forecast with what was known at the time. */
 export interface Accuracy {
   from: string;
   to: string;

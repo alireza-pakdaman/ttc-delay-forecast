@@ -19,7 +19,7 @@ const WEATHER: { condition: Condition; amount: number; name: string }[] = [
   { condition: 'holiday', amount: 1, name: 'A holiday, compared with a Sunday' },
 ];
 
-/** How the forecast is made, and how it did when the last twelve months were forecast again. */
+/** How the forecast is made, and how it did in a replay of the last twelve months. */
 export function AccuracyPage() {
   const accuracy = useApi<Accuracy>('accuracy');
   const { effects } = useApi<Forecast>('forecast');
@@ -33,7 +33,7 @@ export function AccuracyPage() {
       <header className="headline">
         <h1>How good is it?</h1>
         <p>
-          The test: forecast every hour from {months[0]} to {months[1]} again, with only what was known at the time. That
+          The test: replay {months[0]} to {months[1]} and forecast every hour with only what was known at the time. That
           means delay files that end two months earlier, and the weather as it was forecast the day before. Then compare
           it with what happened, and with a plain average: how often the same route had a delay at the same hour on the
           same kind of day, over the year before.
@@ -60,8 +60,7 @@ export function AccuracyPage() {
         <h2>Does it see bad weather coming?</h2>
         <p>
           Better than a plain average, which knows no weather. The chart shows how many more bus delays there were than
-          that average expected, and how many more the forecast said. It expects too little from snow and rain, and too much
-          from heat.
+          that average expected, and how many more the forecast said. It expects too little from snow and rain.
         </p>
         <WeatherChart weather={bus.weather} />
         <p>
@@ -85,8 +84,9 @@ export function AccuracyPage() {
       <section>
         <h2>How it works</h2>
         <p>
-          <b>First, what is normal.</b> For every route, kind of day and hour: how often was there a delay of five minutes
-          or more? Recent days count more. A route with few reports leans on the pattern of all routes like it.
+          <b>First, what is normal.</b> For every route, kind of day and hour: on how many days of the last two years was
+          there a delay of five minutes or more? Recent days count more. Every route leans on the pattern of all routes
+          like it, a new route most of all.
         </p>
         <p>
           <b>Then, what the day changes.</b> Three years of reports, set against hourly weather, show what snow, cold,
