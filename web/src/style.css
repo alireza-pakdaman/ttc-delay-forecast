@@ -360,8 +360,10 @@ footer {
 }
 
 .columns i.chosen {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  box-shadow: 0 5px 0 -1px var(--accent);
+  z-index: 1;
+  border-radius: 4px 4px 0 0;
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
 
 .columns i.chosen::before {
