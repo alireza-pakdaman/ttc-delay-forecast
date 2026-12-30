@@ -53,7 +53,7 @@ weather forecast ─────┘                                        │
 3. **Learn what the day changes.** A Poisson regression on three years of hourly weather finds how much snow, cold, heat, rain and holidays change the number of delays. 10 cm of new snow means about 35% more on buses.
 4. **Serve it.** The API sends both parts and the page puts them together: `chance = 1 - (1 - normal) ^ factor`. That is why the snow sliders need no server.
 
-Every address of the API ends in `.json` and takes no parameters. The export saves each answer as a file, so GitHub Pages can stand in for the server. A workflow does that every six hours with a new weather forecast, after the tests have passed.
+Every address of the API ends in `.json` and takes no parameters. The export saves each answer as a file, so GitHub Pages can stand in for the server. A workflow does that a few times a day with a new weather forecast, after the tests have passed.
 
 ## Run it
 
